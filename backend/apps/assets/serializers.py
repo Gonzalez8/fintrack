@@ -72,7 +72,8 @@ class AccountSnapshotSerializer(serializers.ModelSerializer):
 class BulkSnapshotItemSerializer(serializers.Serializer):
     account = serializers.UUIDField()
     balance = serializers.DecimalField(max_digits=20, decimal_places=2)
-    note = serializers.CharField(required=False, default="", allow_blank=True)
+    # Optional: when omitted, a snapshot already recorded on that date keeps its note
+    note = serializers.CharField(required=False, allow_blank=True, max_length=200)
 
 
 class BulkSnapshotSerializer(serializers.Serializer):

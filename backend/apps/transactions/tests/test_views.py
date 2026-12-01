@@ -758,6 +758,33 @@ class TestInterestValidation:
         assert res.status_code == 400
         assert "account" in res.data
 
+    @pytest.mark.parametrize("balance", ["0", "-100.00"])
+    def test_balance_must_be_positive(self, client, account, balance):
+        payload = {
+            "date_start": "2026-11-01",
+            "date_end": "2026-12-01",
+            "account": str(account.id),
+            "gross": "257.25",
+            "net": "208.37",
+            "balance": balance,
+        }
+        res = client.post("/api/interests/", payload, format="json")
+        assert res.status_code == 400
+        assert "balance" in res.data
+
+    def test_balance_is_optional(self, client, account):
+        payload = {
+            "date_start": "2026-11-01",
+            "date_end": "2026-12-01",
+            "account": str(account.id),
+            "gross": "257.25",
+            "net": "208.37",
+            "balance": None,
+        }
+        res = client.post("/api/interests/", payload, format="json")
+        assert res.status_code == 201
+        assert res.data["balance"] is None
+
 
 # ---------------------------------------------------------------------------
 # Other income

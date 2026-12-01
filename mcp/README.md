@@ -105,9 +105,9 @@ Replace `vX.Y.Z` with your Fintrack version (e.g. `v2.14.0`) so the MCP matches 
 | `fintrack_get_rental_summary` | read | Rented properties (Spain): rent, expenses, taxable net rent and income-tax estimate, to date and projected |
 | `fintrack_list_properties` | read | Real estate and mortgages as of today (`mortgage_status` ACTIVE/FINISHED, balance after early amortizations) |
 | `fintrack_create_transaction` | write | Record a buy, sell or gift |
-| `fintrack_create_dividend` | write | Record a dividend |
-| `fintrack_create_interest` | write | Record interest income |
-| `fintrack_create_other_income` | write | Record other income (e.g. a gift or freelance invoice) |
+| `fintrack_create_dividend` | write | Record a dividend (not when the asset already has one paid that day) |
+| `fintrack_create_interest` | write | Record interest income with the period's average balance (not when the account already has an overlapping period) |
+| `fintrack_create_other_income` | write | Record other income (e.g. a gift or freelance invoice; not when the same description and type are already in that month) |
 | `fintrack_record_rent_payment` | write | Record a rent payment of a property (linked to the lease in force) |
 | `fintrack_create_rental_expense` | write | Record an expense of a rented property (IBI, community, repairs…) |
 | `fintrack_detect_dividend_drafts` | write | Look up dividends on Yahoo and create drafts |
@@ -118,7 +118,7 @@ Replace `vX.Y.Z` with your Fintrack version (e.g. `v2.14.0`) so the MCP matches 
 | `fintrack_apply_split` | write | Apply a detected stock split |
 | `fintrack_create_asset` | write | Add a stock, ETF, fund or crypto (ticker, ISIN, currency, AUTO/MANUAL price, countries) |
 | `fintrack_update_asset` | write (overwrites) | Change an asset's details or set the price of a MANUAL asset |
-| `fintrack_record_account_balances` | write (overwrites) | Save today's (or a date's) balance of one or more accounts as snapshots |
+| `fintrack_record_account_balances` | write (overwrites) | Save today's (or a date's) balance of one or more accounts as snapshots (an omitted note keeps the one already on that date) |
 
 ### Prompts
 

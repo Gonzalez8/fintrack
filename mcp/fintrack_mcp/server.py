@@ -12,7 +12,7 @@ import logging
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
@@ -60,10 +60,22 @@ Rules:
 - Assets and accounts can be referenced by ticker, name or id.
 - Write tools create real records. Always show the user exactly what you are about to record and get their
   confirmation first. Nothing can be deleted through this server; mistakes are fixed by the user in the app.
+- Figures come from the user's broker or bank statements: record them as given and never fill a missing figure with
+  an estimate. When one is missing, ask the user.
+- fintrack_create_dividend, fintrack_create_interest and fintrack_create_other_income do not create a record that
+  looks like one already there (same asset and payment date; same account and an overlapping period; same
+  description, type and month). They return it as `duplicate_of` instead: show it to the user, and only if they say
+  it is a different record call again with allow_duplicate=true.
+- Interests: from the broker's interest report take the period, gross, withholding and net, and ask the user for the
+  average balance of the period (`balance`); Fintrack uses it to show the rate earned. Never derive it from the
+  interest rate (Trade Republic's monthly interest also includes the money-market fund's dividend, whose yield the
+  report does not give) nor from balance snapshots. If the user does not know it, record the interest without it;
+  the response lists the account's snapshots in the period only as a reference for the user.
 - New assets (fintrack_create_asset) need the Yahoo Finance ticker for automatic prices (e.g. APC.F Frankfurt,
   VWCE.DE Xetra); check it with the user. fintrack_update_asset changes only the fields given.
 - "These are my balances today / on the 1st": fintrack_record_account_balances saves one snapshot per account on that
-  date (replacing one already there) and returns the previous balance of each so you can show the change.
+  date (replacing one already there; its note is kept unless a new one is given, "" clears it) and returns the
+  previous balance of each so you can show the change.
 - Dividend drafts are suggestions detected from Yahoo Finance: the ex-dividend date is not the payment date and
   amounts are in the quote currency, so ask the user for the figures from their broker before accepting one.
 - For opinions or recommendations you need the user's profile (horizon, risk tolerance, goals, emergency fund,
@@ -96,13 +108,22 @@ RentalExpenseCategory = Literal[
     "TAXES", "COMMUNITY", "INSURANCE", "REPAIRS", "FINANCING", "UTILITIES", "SERVICES", "IMPROVEMENT", "OTHER"
 ]
 PropertyRef = Annotated[str, Field(description="Property name or id.")]
+AllowDuplicate = Annotated[
+    bool,
+    Field(
+        description="Create it even if a similar record exists. Only after the user confirms that the existing one "
+        "(returned as duplicate_of) is a different record."
+    ),
+]
 Country = Annotated[str | None, Field(description="ISO 3166-1 alpha-2 code, e.g. US, ES, IE.")]
 
 
 class AccountBalance(BaseModel):
     account: AccountRef
     balance: Money
-    note: str = ""
+    note: str | None = Field(
+        default=None, description='Note; omit to keep the one already on that date, "" removes it.'
+    )
 
 
 def _country(value: str | None, field: str) -> str | None:
@@ -127,6 +148,23 @@ def _today() -> str:
 
 def _days_between(start: str, end: str) -> int:
     return (date.fromisoformat(end[:10]) - date.fromisoformat(start[:10])).days
+
+
+def _duplicate(existing: dict[str, Any], why: str) -> dict[str, Any]:
+    """Answer of a create tool that did not create anything because a matching record is already there."""
+    return {
+        "created": False,
+        "duplicate_of": existing,
+        "message": f"Not created: {why}. Show it to the user; if it is a different record, call again with "
+        "allow_duplicate=true.",
+    }
+
+
+def _month_range(day: str) -> tuple[str, str]:
+    d = date.fromisoformat(day)
+    first = d.replace(day=1)
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    return first.isoformat(), (nxt - timedelta(days=1)).isoformat()
 
 
 def _page(data: Any, page: int, limit: int) -> dict[str, Any]:
@@ -707,9 +745,16 @@ def create_server(client: FintrackClient) -> MCPServer:
             str | None, Field(description="Net received; defaults to gross − tax − domestic_tax − commission.")
         ] = None,
         shares: Annotated[str | None, Field(description="Shares that received the dividend.")] = None,
+        allow_duplicate: AllowDuplicate = False,
     ) -> dict[str, Any]:
-        """Record a dividend payment. Confirm the details with the user before calling."""
+        """Record a dividend payment. Confirm the details with the user before calling. Does not create it when the
+        asset already has a dividend paid that day: returns that one as duplicate_of instead."""
         a = await resolve_asset(asset)
+        if not allow_duplicate:
+            existing = await fetch_all("dividends/", {"asset_id": a["id"], "year": date[:4]})
+            same_day = [d for d in existing if d["date"] == date]
+            if same_day:
+                return _duplicate(same_day[0], f"{a['name']} already has a dividend paid on {date}")
         g, t, dt, c = (
             Decimal(_decimal(v, f))
             for v, f in (
@@ -737,26 +782,69 @@ def create_server(client: FintrackClient) -> MCPServer:
         date_start: DateStr,
         date_end: DateStr,
         gross: Money,
-        tax: Annotated[str, Field(description="Withholding tax.")] = "0",
+        tax: Annotated[
+            str | None,
+            Field(description='Withholding tax from the report; "0" if there was none. Omit if the report lacks it.'),
+        ] = None,
         commission: Money = "0",
         net: Annotated[str | None, Field(description="Net received; defaults to gross − tax − commission.")] = None,
+        balance: Annotated[
+            str | None,
+            Field(
+                description="Average balance of the account over the period, as given by the broker or the user. "
+                "Fintrack shows the rate earned from it. Never estimate it from the interest rate or from snapshots; "
+                "omit it if the user does not know it."
+            ),
+        ] = None,
+        allow_duplicate: AllowDuplicate = False,
     ) -> dict[str, Any]:
-        """Record interest paid by an account for a period. Confirm the details with the user before calling."""
+        """Record interest paid by an account for a period (e.g. a monthly interest report from the broker).
+        Confirm the details with the user before calling. Does not create it when the account already has interest
+        for an overlapping period: returns that one as duplicate_of instead. Without a balance the interest is
+        recorded and the response says so, listing the account's snapshots in the period as a reference."""
         acc = await resolve_account(account)
-        g, t, c = (
-            Decimal(_decimal(v, f))
-            for v, f in ((gross, "gross"), (tax or "0", "tax"), (commission or "0", "commission"))
-        )
+        if date_end < date_start:
+            raise ToolError("date_end must be on or after date_start.")
+        if not allow_duplicate:
+            years = sorted({date_start[:4], date_end[:4]})
+            rows = [r for y in years for r in await fetch_all("interests/", {"account_id": acc["id"], "year": y})]
+            overlapping = [
+                r
+                for r in rows
+                if r["date_start"] < date_end
+                and date_start < r["date_end"]
+                or (r["date_start"], r["date_end"]) == (date_start, date_end)
+            ]
+            if overlapping:
+                found = overlapping[0]
+                return _duplicate(
+                    found,
+                    f"{acc['name']} already has interest for {found['date_start']} → {found['date_end']}",
+                )
+        g, c = Decimal(_decimal(gross, "gross")), Decimal(_decimal(commission or "0", "commission"))
+        t = _decimal(tax, "tax")
         payload = {
             "account": acc["id"],
             "date_start": date_start,
             "date_end": date_end,
             "gross": str(g),
-            "tax": str(t),
+            # Null = not given (Fintrack infers it from gross − net − commission); 0 = confirmed without withholding
+            "tax": t,
             "commission": str(c),
-            "net": _decimal(net, "net") or str(g - t - c),
+            "net": _decimal(net, "net") or str(g - Decimal(t or "0") - c),
+            "balance": _decimal(balance, "balance"),
         }
-        return await call("post", "interests/", json=payload)
+        created = await call("post", "interests/", json=payload)
+        if payload["balance"] is None:
+            snaps = await fetch_all("account-snapshots/", {"account": acc["id"], "ordering": "-date"})
+            created["warnings"] = [
+                "Recorded without the period's average balance, so Fintrack cannot show the rate earned. Ask the "
+                "user for it and add it in the app (Interests → edit)."
+            ]
+            created["balance_references"] = [
+                {"date": r["date"], "balance": r["balance"]} for r in snaps if date_start <= r["date"] <= date_end
+            ]
+        return created
 
     @mcp.tool(annotations=WRITE)
     async def fintrack_detect_dividend_drafts(
@@ -853,10 +941,18 @@ def create_server(client: FintrackClient) -> MCPServer:
         ] = "OTHER",
         account: Annotated[str | None, Field(description="Account it went into (name or id); none for cash.")] = None,
         notes: str = "",
+        allow_duplicate: AllowDuplicate = False,
     ) -> dict[str, Any]:
         """Record money received outside payslips, dividends and interests (e.g. this month's rent). Confirm the
         details with the user before calling; for recurring income reuse the description and type of the previous
-        one (fintrack_list_other_income)."""
+        one (fintrack_list_other_income). Does not create it when the same description and type already have an
+        entry that month: returns that one as duplicate_of instead."""
+        if not allow_duplicate:
+            first, last = _month_range(date)
+            rows = await fetch_all("other-incomes/", {"category": category, "from_date": first, "to_date": last})
+            same = [r for r in rows if r["description"].strip().lower() == description.strip().lower()]
+            if same:
+                return _duplicate(same[0], f'"{description.strip()}" ({category}) is already recorded in {date[:7]}')
         payload = {
             "date": date,
             "amount": _decimal(amount, "amount"),
@@ -1051,7 +1147,10 @@ def create_server(client: FintrackClient) -> MCPServer:
                 raise ToolError(f"{acc['name']} appears twice; give one balance per account.")
             seen.add(acc["id"])
             before[acc["id"]] = acc.get("balance")
-            items.append({"account": acc["id"], "balance": _decimal(entry.balance, "balance"), "note": entry.note})
+            item = {"account": acc["id"], "balance": _decimal(entry.balance, "balance")}
+            if entry.note is not None:
+                item["note"] = entry.note
+            items.append(item)
         created = await call("post", "accounts/bulk-snapshot/", json={"date": snapshot_date, "snapshots": items})
         for snap in created:
             snap["previous_balance"] = before.get(snap["account"])

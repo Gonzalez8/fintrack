@@ -149,7 +149,7 @@ Fintrack ships **two layers** of tax reporting:
 - **Persistent** — Stored in cookie, survives page reload
 
 ### AI Assistant (MCP)
-- **Use Fintrack from Claude** — A local MCP server lets Claude Desktop or Claude Code review your portfolio, operations, dividends and reports, find inconsistencies and, with a write-enabled token, add records. See [AI Access (MCP)](#ai-access-mcp)
+- **Use Fintrack from Claude** — A local MCP server lets Claude Desktop or Claude Code review your portfolio, operations, dividends and reports, find inconsistencies and, with a write-enabled token, add records (it does not create a dividend, interest or other income that looks like one already recorded, and asks you for the average balance of an interest period instead of estimating it). See [AI Access (MCP)](#ai-access-mcp)
 
 ### Navigation
 - **Five areas** — Home, Investments, Income, Net worth and Tax in the sidebar (desktop, each one unfolds its pages) and the bottom bar (mobile); the pages of the current area are tabs at the top

@@ -31,6 +31,9 @@ def api():
     with respx.mock(base_url=API, assert_all_called=False) as mock:
         mock.get("/assets/").mock(return_value=httpx.Response(200, json=page([APPLE, APPLE_ADR])))
         mock.get("/accounts/").mock(return_value=httpx.Response(200, json=page([BROKER, SAVINGS])))
+        # Duplicate checks of the create tools: nothing recorded yet unless a test says otherwise
+        for path in ("/dividends/", "/interests/", "/other-incomes/", "/account-snapshots/"):
+            mock.get(path).mock(return_value=httpx.Response(200, json=page([])))
         yield mock
 
 
@@ -538,7 +541,7 @@ async def test_record_account_balances_posts_one_snapshot_per_account(api, monke
     body = json.loads(route.calls.last.request.content)
     assert body["date"] == "2026-12-01"
     assert body["snapshots"] == [
-        {"account": BROKER["id"], "balance": "250", "note": ""},
+        {"account": BROKER["id"], "balance": "250"},
         {"account": SAVINGS["id"], "balance": "5100", "note": "nómina"},
     ]
     assert [s["previous_balance"] for s in result["snapshots"]] == ["100.00", "5000.00"]
@@ -642,3 +645,101 @@ async def test_pending_reviews_split_due_and_upcoming_dividends(api):
     assert [d["id"] for d in data["dividend_drafts"]] == ["due"]
     assert [d["id"] for d in data["upcoming_dividends"]] == ["upcoming"]
     assert route.call_count == 2
+
+
+# ---------------------------------------------------------------- duplicates and interest balance
+
+NOV_INTEREST = {"account": "Trade Republic", "date_start": "2026-11-01", "date_end": "2026-12-01"}
+
+
+async def test_create_interest_sends_balance_and_reported_tax(api):
+    route = api.post("/interests/").mock(return_value=httpx.Response(201, json={"id": "i1"}))
+    args = {**NOV_INTEREST, "gross": "257,25", "tax": "48.88", "balance": "123000"}
+    result = payload(await call("fintrack_create_interest", args))
+    body = json.loads(route.calls.last.request.content)
+    assert (body["balance"], body["tax"], body["net"]) == ("123000", "48.88", "208.37")
+    assert "warnings" not in result
+
+
+async def test_create_interest_without_tax_leaves_it_unreported(api):
+    route = api.post("/interests/").mock(return_value=httpx.Response(201, json={"id": "i1"}))
+    await call("fintrack_create_interest", {**NOV_INTEREST, "gross": "257.25", "net": "208.37", "balance": "1"})
+    body = json.loads(route.calls.last.request.content)
+    assert body["tax"] is None and body["net"] == "208.37"
+
+
+async def test_create_interest_without_balance_warns_and_lists_snapshots(api):
+    api.post("/interests/").mock(return_value=httpx.Response(201, json={"id": "i1"}))
+    snaps = [
+        {"date": "2026-12-03", "balance": "126000.00"},
+        {"date": "2026-11-14", "balance": "124261.00"},
+        {"date": "2026-11-02", "balance": "125205.00"},
+        {"date": "2026-10-04", "balance": "123158.00"},
+    ]
+    api.get("/account-snapshots/").mock(return_value=httpx.Response(200, json=page(snaps)))
+    result = payload(await call("fintrack_create_interest", {**NOV_INTEREST, "gross": "257.25", "tax": "48.88"}))
+    assert result["id"] == "i1" and "average balance" in result["warnings"][0]
+    assert [r["date"] for r in result["balance_references"]] == ["2026-11-14", "2026-11-02"]
+
+
+async def test_create_interest_does_not_duplicate_an_overlapping_period(api):
+    existing = {"id": "old", "date_start": "2026-11-01", "date_end": "2026-12-01", "gross": "257.25"}
+    previous = {"id": "oct", "date_start": "2026-10-01", "date_end": "2026-11-01", "gross": "260.57"}
+    api.get("/interests/").mock(return_value=httpx.Response(200, json=page([existing, previous])))
+    route = api.post("/interests/").mock(return_value=httpx.Response(201, json={"id": "i1"}))
+    result = payload(await call("fintrack_create_interest", {**NOV_INTEREST, "gross": "257.25"}))
+    assert not route.called
+    assert result["created"] is False and result["duplicate_of"]["id"] == "old"
+
+
+async def test_create_interest_next_period_is_not_a_duplicate(api):
+    previous = {"id": "oct", "date_start": "2026-10-01", "date_end": "2026-11-01", "gross": "260.57"}
+    api.get("/interests/").mock(return_value=httpx.Response(200, json=page([previous])))
+    route = api.post("/interests/").mock(return_value=httpx.Response(201, json={"id": "i1"}))
+    await call("fintrack_create_interest", {**NOV_INTEREST, "gross": "257.25", "balance": "123000"})
+    assert route.called
+
+
+async def test_create_interest_allow_duplicate_skips_the_check(api):
+    existing = {"id": "old", "date_start": "2026-11-01", "date_end": "2026-12-01"}
+    lookup = api.get("/interests/").mock(return_value=httpx.Response(200, json=page([existing])))
+    route = api.post("/interests/").mock(return_value=httpx.Response(201, json={"id": "i1"}))
+    args = {**NOV_INTEREST, "gross": "1", "balance": "10", "allow_duplicate": True}
+    await call("fintrack_create_interest", args)
+    assert route.called and not lookup.called
+
+
+async def test_create_interest_rejects_reversed_period(api):
+    args = {"account": "Trade Republic", "date_start": "2026-12-01", "date_end": "2026-11-01", "gross": "1"}
+    assert "date_end" in error_text(await call("fintrack_create_interest", args))
+
+
+async def test_create_dividend_does_not_duplicate_same_payment_date(api):
+    existing = {"id": "d0", "date": "2026-11-16", "gross": "0.31"}
+    other = {"id": "d9", "date": "2026-08-14", "gross": "0.30"}
+    lookup = api.get("/dividends/").mock(return_value=httpx.Response(200, json=page([other, existing])))
+    route = api.post("/dividends/").mock(return_value=httpx.Response(201, json={"id": "d1"}))
+    result = payload(await call("fintrack_create_dividend", {"asset": "APC.F", "date": "2026-11-16", "gross": "0.31"}))
+    params = lookup.calls.last.request.url.params
+    assert (params["asset_id"], params["year"]) == (APPLE["id"], "2026")
+    assert not route.called and result["duplicate_of"]["id"] == "d0"
+
+
+async def test_create_other_income_does_not_duplicate_same_month(api):
+    existing = {"id": "o0", "date": "2026-11-03", "description": "alquiler piso", "category": "RENTAL"}
+    lookup = api.get("/other-incomes/").mock(return_value=httpx.Response(200, json=page([existing])))
+    route = api.post("/other-incomes/").mock(return_value=httpx.Response(201, json={"id": "o1"}))
+    args = {"date": "2026-11-28", "amount": "390", "description": " Alquiler piso ", "category": "RENTAL"}
+    result = payload(await call("fintrack_create_other_income", args))
+    params = lookup.calls.last.request.url.params
+    assert (params["category"], params["from_date"], params["to_date"]) == ("RENTAL", "2026-11-01", "2026-11-30")
+    assert not route.called and result["duplicate_of"]["id"] == "o0"
+
+
+async def test_create_other_income_other_description_is_created(api):
+    existing = {"id": "o0", "date": "2026-11-03", "description": "Clases", "category": "SIDE_JOB"}
+    api.get("/other-incomes/").mock(return_value=httpx.Response(200, json=page([existing])))
+    route = api.post("/other-incomes/").mock(return_value=httpx.Response(201, json={"id": "o1"}))
+    args = {"date": "2026-11-28", "amount": "90", "description": "Traducción", "category": "SIDE_JOB"}
+    await call("fintrack_create_other_income", args)
+    assert route.called

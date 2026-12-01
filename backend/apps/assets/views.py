@@ -151,6 +151,14 @@ class AccountViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
             )
 
 
+def _snapshot_defaults(data):
+    """Fields written when recording a snapshot. Without a note, re-recording a date keeps the note it had."""
+    defaults = {"balance": data["balance"]}
+    if "note" in data:
+        defaults["note"] = data["note"]
+    return defaults
+
+
 class AccountSnapshotViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = AccountSnapshot.objects.select_related("account").all()
     serializer_class = AccountSnapshotSerializer
@@ -163,10 +171,7 @@ class AccountSnapshotViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
             account=account,
             date=date,
             owner=self.request.user,
-            defaults={
-                "balance": serializer.validated_data["balance"],
-                "note": serializer.validated_data.get("note", ""),
-            },
+            defaults=_snapshot_defaults(serializer.validated_data),
         )
         snapshot._sync_account_balance()
         serializer.instance = snapshot
@@ -196,7 +201,7 @@ class BulkSnapshotView(APIView):
                 account_id=item["account"],
                 date=date,
                 owner=request.user,
-                defaults={"balance": item["balance"], "note": item.get("note", "")},
+                defaults=_snapshot_defaults(item),
             )
             snapshot._sync_account_balance()
             results.append(AccountSnapshotSerializer(snapshot).data)

@@ -148,6 +148,12 @@ class InterestSerializer(_OwnershipValidationMixin, serializers.ModelSerializer)
     def get_tax_is_inferred(self, obj):
         return obj.tax is None
 
+    def validate_balance(self, value):
+        # Average balance of the period, used to show the rate earned; zero or negative would give a meaningless rate
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("balance must be greater than 0.")
+        return value
+
     def validate_account(self, value):
         return self._validate_owned_fk(value, "account")
 

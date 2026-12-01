@@ -199,6 +199,29 @@ class TestBulkSnapshot:
         assert acct1.balance == Decimal("5000.00")
         assert acct2.balance == Decimal("3000.00")
 
+    def test_bulk_without_note_keeps_existing_note(self, client, user):
+        acct = Account.objects.create(owner=user, name="BBVA", type="OPERATIVA", currency="EUR")
+        AccountSnapshot.objects.create(owner=user, account=acct, date="2026-11-02", balance="900.00", note="Viaje")
+        resp = client.post(
+            "/api/accounts/bulk-snapshot/",
+            {"date": "2026-11-02", "snapshots": [{"account": str(acct.id), "balance": "950.00"}]},
+            format="json",
+        )
+        assert resp.status_code == 201
+        snap = AccountSnapshot.objects.get(account=acct, date="2026-11-02")
+        assert snap.balance == Decimal("950.00")
+        assert snap.note == "Viaje"
+
+    def test_bulk_with_note_replaces_it(self, client, user):
+        acct = Account.objects.create(owner=user, name="BBVA", type="OPERATIVA", currency="EUR")
+        AccountSnapshot.objects.create(owner=user, account=acct, date="2026-11-02", balance="900.00", note="Viaje")
+        client.post(
+            "/api/accounts/bulk-snapshot/",
+            {"date": "2026-11-02", "snapshots": [{"account": str(acct.id), "balance": "950.00", "note": ""}]},
+            format="json",
+        )
+        assert AccountSnapshot.objects.get(account=acct, date="2026-11-02").note == ""
+
     def test_bulk_invalidates_report_cache(self, client, user):
         from apps.core.cache import NS_REPORTS_PATRIMONIO, get_user_cache, set_user_cache
 

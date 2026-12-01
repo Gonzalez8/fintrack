@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.30.0] - 2026-12-01
+
+### Added
+
+- **AI assistant: interest balance.** `fintrack_create_interest` records the period's average balance (`balance`), which Fintrack uses to show the rate earned. It is never estimated (Trade Republic's monthly interest mixes cash interest and the money-market fund's dividend): without it the interest is recorded, the answer says the balance is missing and lists the account's balance snapshots in the period only as a reference. A withholding not given is stored as not reported instead of 0. (#154)
+- **AI assistant: no duplicates.** Creating a dividend (same asset and payment date), an interest (same account, overlapping period) or other income (same description, type and month) that looks like one already recorded creates nothing and returns the existing one as `duplicate_of`; `allow_duplicate=true` creates it once the user confirms it is a different record. (#154)
+
+### Fixed
+
+- **Account snapshot notes.** Recording again the balance of an account on a date that already had a snapshot erased its note when no note was sent (the app's balances form never sends one). The note is now kept unless a new one is given; `""` removes it. (#154)
+
 ## [2.29.0] - 2026-11-23
 
 ### Added

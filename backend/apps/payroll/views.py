@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.core.history import record_delete
 from apps.core.mixins import OwnedByUserMixin
 
 from .filters import EmployerFilter, PayrollFilter
@@ -34,6 +35,7 @@ class PayrollViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = Payroll.objects.select_related("employer").all()
     serializer_class = PayrollSerializer
     filterset_class = PayrollFilter
+    change_history = True
     ordering_fields = ["period_end", "gross", "net", "irpf_withholding"]
 
     @action(detail=False, methods=["post"], url_path="bulk-delete")
@@ -58,7 +60,10 @@ class PayrollViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
             )
         if not ids:
             return Response({"deleted": 0})
-        deleted, _ = self.get_queryset().filter(id__in=ids).delete()
+        doomed = self.get_queryset().filter(id__in=ids)
+        for payroll in doomed:
+            record_delete(request, payroll)
+        deleted, _ = doomed.delete()
         return Response({"deleted": deleted})
 
     @action(detail=False, methods=["post"], url_path="bulk-create")

@@ -23,6 +23,8 @@ class ApiTokenAuthentication(BaseAuthentication):
 
     keyword = "Bearer"
     blocked_paths = ("/api/auth/", "/api/backup/import/")
+    # Actions that delete through POST
+    delete_actions = ("/bulk-delete/",)
     last_used_resolution = timedelta(minutes=5)
 
     def authenticate(self, request):
@@ -42,7 +44,7 @@ class ApiTokenAuthentication(BaseAuthentication):
             raise AuthenticationFailed("Invalid or revoked API token.")
         if request.path.startswith(self.blocked_paths):
             raise PermissionDenied("API tokens cannot access this endpoint.")
-        if request.method == "DELETE":
+        if request.method == "DELETE" or request.path.endswith(self.delete_actions):
             raise PermissionDenied("API tokens cannot delete data.")
         if token.scope == ApiToken.Scope.READ and request.method not in SAFE_METHODS:
             raise PermissionDenied("This API token is read-only.")

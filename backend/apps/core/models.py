@@ -4,6 +4,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class TimeStampedModel(models.Model):
@@ -91,3 +92,38 @@ class UserAvatar(TimeStampedModel):
     def version_for(cls, user) -> int | None:
         avatar = cls.objects.filter(user=user).only("updated_at").first()
         return avatar.version if avatar else None
+
+
+class ChangeRecord(UserOwnedModel):
+    """One edit or deletion of a financial record, from the web app or an API token (the MCP server).
+
+    ``changes`` holds ``{field: [before, after]}`` for an update and the whole record (``{field: value}``) for a
+    deletion, so a mistake can be traced and undone by hand. Kept ``CHANGE_HISTORY_RETENTION_DAYS``
+    (``purge_change_history``). Written by ``apps.core.history``; never through the API.
+    """
+
+    class Action(models.TextChoices):
+        UPDATE = "UPDATE", "Update"
+        DELETE = "DELETE", "Delete"
+
+    class Source(models.TextChoices):
+        WEB = "WEB", "Web app"
+        MCP = "MCP", "API token (MCP)"
+
+    model = models.CharField(max_length=60, help_text='Model label, e.g. "transactions.Dividend".')
+    object_id = models.CharField(max_length=64)
+    action = models.CharField(max_length=6, choices=Action.choices)
+    source = models.CharField(max_length=3, choices=Source.choices)
+    token_name = models.CharField(max_length=100, blank=True, default="")
+    changed_at = models.DateTimeField(default=timezone.now, db_index=True)
+    changes = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-changed_at"]
+        indexes = [
+            models.Index(fields=["owner", "-changed_at"], name="idx_change_owner_at"),
+            models.Index(fields=["owner", "model", "object_id"], name="idx_change_owner_object"),
+        ]
+
+    def __str__(self):
+        return f"{self.action} {self.model} {self.object_id} ({self.source})"

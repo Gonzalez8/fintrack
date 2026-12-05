@@ -125,7 +125,7 @@ Fintrack ships **two layers** of tax reporting:
 - **Google OAuth 2.0** — One-click login with automatic account creation
 - **Rate limiting** — Per-endpoint throttling (login, register, password change)
 - **Multi-tenancy** — Strict owner-based data isolation
-- **Personal API tokens** — Read-only or read-write tokens for the MCP server and scripts: hashed at rest, revocable, and unable to delete data, manage tokens or touch the account
+- **Personal API tokens** — Read-only or read-write tokens for the MCP server and scripts: hashed at rest, revocable, and unable to delete data (neither `DELETE` nor bulk-delete actions), manage tokens or touch the account
 
 ### Real Estate & Mortgage
 - **Property tracking** — Current value, purchase price, net equity per property
@@ -149,7 +149,7 @@ Fintrack ships **two layers** of tax reporting:
 - **Persistent** — Stored in cookie, survives page reload
 
 ### AI Assistant (MCP)
-- **Use Fintrack from Claude** — A local MCP server lets Claude Desktop or Claude Code review your portfolio, operations, dividends and reports, find inconsistencies and, with a write-enabled token, add records (it does not create a dividend, interest or other income that looks like one already recorded, and asks you for the average balance of an interest period instead of estimating it). See [AI Access (MCP)](#ai-access-mcp)
+- **Use Fintrack from Claude** — A local MCP server lets Claude Desktop or Claude Code review your portfolio, operations, dividends and reports, find inconsistencies and, with a write-enabled token, add and fix records (it does not create a dividend, interest or other income that looks like one already recorded, and asks you for the average balance of an interest period instead of estimating it). Edits always show current → new values — with the effect on the position for an operation — and are saved only after you confirm; nothing can be deleted from the assistant, and every edit or deletion, from the app or the assistant, is kept in a change history for 5 years (`CHANGE_HISTORY_RETENTION_DAYS`). See [AI Access (MCP)](#ai-access-mcp)
 
 ### Navigation
 - **Five areas** — Home, Investments, Income, Net worth and Tax in the sidebar (desktop, each one unfolds its pages) and the bottom bar (mobile); the pages of the current area are tabs at the top
@@ -535,8 +535,10 @@ CRUD    /api/accounts/
 CRUD    /api/account-snapshots/
 POST    /api/accounts/bulk-snapshot/
 GET/PUT /api/settings/
+GET     /api/change-history/          Edits and deletions of financial records (?model=, ?object_id=, ?action=, ?source=, ?since=, ?until=)
 
 CRUD    /api/transactions/
+POST    /api/transactions/{id}/preview-update/  Effect of a partial edit on the asset's position, without saving
 CRUD    /api/dividends/
 CRUD    /api/interests/
 CRUD    /api/other-incomes/               Other income (?year=, ?category=, ?account_id=, ?lease=, ?property=, ?search=)

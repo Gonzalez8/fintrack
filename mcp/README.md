@@ -119,6 +119,14 @@ Replace `vX.Y.Z` with your Fintrack version (e.g. `v2.14.0`) so the MCP matches 
 | `fintrack_create_asset` | write | Add a stock, ETF, fund or crypto (ticker, ISIN, currency, AUTO/MANUAL price, countries) |
 | `fintrack_update_asset` | write (overwrites) | Change an asset's details or set the price of a MANUAL asset |
 | `fintrack_record_account_balances` | write (overwrites) | Save today's (or a date's) balance of one or more accounts as snapshots (an omitted note keeps the one already on that date) |
+| `fintrack_update_transaction` | write (overwrites) | Edit one operation in two steps: `apply=false` previews current → new values and the position impact (quantity, cost, average cost, realized P&L, affected sales, oversell warning; portfolio and fiscal methods) without saving; `apply=true` saves |
+| `fintrack_update_dividend` | write (overwrites) | Edit one dividend in two steps (preview, then `apply=true`); warns when net no longer matches the other amounts (never recalculated) |
+| `fintrack_update_interest` | write (overwrites) | Edit one interest in two steps, e.g. add the period's average balance |
+| `fintrack_update_other_income` | write (overwrites) | Edit one other-income payment in two steps |
+| `fintrack_update_account_snapshot` | write (overwrites) | Edit a balance snapshot (balance, note, date) in two steps; applying returns the account's balance before/after and the monthly-savings months that change |
+| `fintrack_update_payroll` | write (overwrites) | Edit one payslip in two steps |
+| `fintrack_update_rental_expense` | write (overwrites) | Edit one rental cost in two steps |
+| `fintrack_list_changes` | read | History of edits and deletions (app or token) with before/after values; deletions keep the whole record |
 
 ### Prompts
 

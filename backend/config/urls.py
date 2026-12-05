@@ -9,6 +9,7 @@ urlpatterns = [
     path("api/health/", HealthView.as_view(), name="health"),
     path("api/tasks/<str:task_id>/", TaskStatusView.as_view(), name="task-status"),
     path("api/auth/", include("apps.core.urls")),
+    path("api/", include("apps.core.history_urls")),
     path("api/", include("apps.assets.urls")),
     path("api/", include("apps.transactions.urls")),
     path("api/", include("apps.portfolio.urls")),

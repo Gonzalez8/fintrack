@@ -26,7 +26,7 @@ If you discover a security vulnerability, please report it responsibly:
 - **Session endpoints ignore the access cookie**: login, register, Google sign-in, refresh and logout run without authentication (`authentication_classes = []`), so a stale or invalid access cookie never blocks signing in, and logout always clears the cookies. Every other endpoint still rejects an invalid token with 401
 - **Rate limiting**: Authentication endpoints have per-scope throttling (login, register, password change)
 - **Multi-tenancy isolation**: Every database query is filtered by the authenticated user's `owner` FK
-- **Personal API tokens** (MCP server, scripts): `Authorization: Bearer ft_…`, stored as SHA-256 hashes, scoped `READ` or `WRITE`, revocable in Settings. Tokens can never reach `/api/auth/` (profile, password, token management) or restore backups, can never `DELETE`, and `READ` tokens only use safe methods. See [ADR-010](adr/010-mcp-server-and-api-tokens.md)
+- **Personal API tokens** (MCP server, scripts): `Authorization: Bearer ft_…`, stored as SHA-256 hashes, scoped `READ` or `WRITE`, revocable in Settings. Tokens can never reach `/api/auth/` (profile, password, token management) or restore backups, can never delete (`DELETE` nor actions that delete through `POST`, such as `payrolls/bulk-delete/`), and `READ` tokens only use safe methods. Edits and deletions of financial records are logged in `core.ChangeRecord` with their source (web or token name), kept `CHANGE_HISTORY_RETENTION_DAYS` (default 5 years) and included in backups. See [ADR-010](adr/010-mcp-server-and-api-tokens.md)
 
 ### Transport Security (Production)
 

@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from apps.assets.models import Account, AccountSnapshot, Asset, PortfolioSnapshot, Settings
 from apps.assets.serializers import SettingsSerializer
 from apps.core.cache import FINANCIAL_NAMESPACES, NS_SETTINGS, invalidate_user_cache
-from apps.core.models import UserAvatar
+from apps.core.models import ChangeRecord, UserAvatar
 from apps.core.serializers import AvatarSerializer
 from apps.payroll.models import Employer, Payroll
 from apps.realestate.models import Amortization, Lease, Property, RentalExpense
@@ -24,6 +24,7 @@ from .serializers import (
     BackupAccountSnapshotSerializer,
     BackupAmortizationSerializer,
     BackupAssetSerializer,
+    BackupChangeRecordSerializer,
     BackupDividendSerializer,
     BackupDividendSuggestionSerializer,
     BackupEmployerSerializer,
@@ -67,6 +68,7 @@ _RESTORED_MODELS = (
     SavingsGoal,
     Asset,
     Account,
+    ChangeRecord,
 )
 
 
@@ -112,6 +114,7 @@ class BackupExportView(APIView):
             ).data,
             "leases": BackupLeaseSerializer(Lease.objects.filter(owner=user), many=True).data,
             "rental_expenses": BackupRentalExpenseSerializer(RentalExpense.objects.filter(owner=user), many=True).data,
+            "change_history": BackupChangeRecordSerializer(ChangeRecord.objects.filter(owner=user), many=True).data,
             "avatar": _export_avatar(user),
         }
         content = json.dumps(payload, indent=2, default=str)
@@ -164,6 +167,7 @@ class BackupImportView(APIView):
             "amortizations": 0,
             "leases": 0,
             "rental_expenses": 0,
+            "change_history": 0,
             "settings": False,
             "avatar": False,
         }
@@ -336,6 +340,10 @@ class BackupImportView(APIView):
                 for income_id, lease_id in income_leases.items():
                     if lease_id:
                         OtherIncome.objects.filter(id=income_id, owner=user).update(lease_id=lease_id)
+
+                for item in payload.get("change_history", []):
+                    ChangeRecord.objects.update_or_create(id=item["id"], owner=user, defaults=to_defaults(item))
+                    counts["change_history"] += 1
 
                 avatar = payload.get("avatar")
                 if avatar:

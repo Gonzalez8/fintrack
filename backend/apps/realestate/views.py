@@ -57,6 +57,7 @@ class RentalExpenseViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = RentalExpense.objects.select_related("property")
     serializer_class = RentalExpenseSerializer
     invalidates_financial_cache = False
+    change_history = True
 
     def get_queryset(self):
         qs = super().get_queryset()

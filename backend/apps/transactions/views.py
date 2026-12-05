@@ -29,7 +29,18 @@ class TransactionViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = Transaction.objects.select_related("asset", "account").all()
     serializer_class = TransactionSerializer
     filterset_class = TransactionFilter
+    change_history = True
     ordering_fields = ["date", "type", "quantity", "price"]
+
+    @action(detail=True, methods=["post"], url_path="preview-update")
+    def preview_update(self, request, pk=None):
+        """What a partial update of this operation would do to the asset's position (quantity, cost, average cost,
+        realized P&L, affected sales; both cost methods), without saving it, invalidating caches or logging it."""
+        from .preview import preview_transaction_update
+
+        serializer = self.get_serializer(self.get_object(), data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return Response(preview_transaction_update(request.user, serializer))
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -47,6 +58,7 @@ class DividendViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = Dividend.objects.select_related("asset").all()
     serializer_class = DividendSerializer
     filterset_class = DividendFilter
+    change_history = True
     ordering_fields = ["date", "gross", "net"]
 
 
@@ -54,6 +66,7 @@ class InterestViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = Interest.objects.select_related("account").all()
     serializer_class = InterestSerializer
     filterset_class = InterestFilter
+    change_history = True
     ordering_fields = ["date_end", "gross", "net"]
 
 
@@ -61,6 +74,7 @@ class OtherIncomeViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = OtherIncome.objects.select_related("account", "lease__property").all()
     serializer_class = OtherIncomeSerializer
     filterset_class = OtherIncomeFilter
+    change_history = True
     ordering_fields = ["date", "amount", "category"]
 
 

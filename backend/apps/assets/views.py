@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.cache import FINANCIAL_NAMESPACES, invalidate_user_cache
+from apps.core.history import record_snapshot, record_update
 from apps.core.mixins import OwnedByUserMixin
 
 from .models import Account, AccountSnapshot, Asset, Settings
@@ -159,22 +160,44 @@ def _snapshot_defaults(data):
     return defaults
 
 
+def _record_snapshot(request, account_id, date, data):
+    """Create or overwrite the account's snapshot of that date, logging an overwrite in the change history."""
+    existing = AccountSnapshot.objects.filter(account_id=account_id, date=date, owner=request.user).first()
+    before = record_snapshot(existing) if existing else None
+    snapshot, _ = AccountSnapshot.objects.update_or_create(
+        account_id=account_id, date=date, owner=request.user, defaults=_snapshot_defaults(data)
+    )
+    snapshot._sync_account_balance()
+    if before is not None:
+        record_update(request, snapshot, before)
+    return snapshot
+
+
+def _sync_balance(account_id):
+    """Account balance = its latest snapshot (0 without any)."""
+    latest = AccountSnapshot.objects.filter(account_id=account_id).order_by("-date").first()
+    Account.objects.filter(pk=account_id).update(balance=latest.balance if latest else 0)
+
+
 class AccountSnapshotViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
     queryset = AccountSnapshot.objects.select_related("account").all()
     serializer_class = AccountSnapshotSerializer
     filterset_fields = ["account"]
+    change_history = True
 
     def perform_create(self, serializer):
-        account = serializer.validated_data["account"]
-        date = serializer.validated_data["date"]
-        snapshot, created = AccountSnapshot.objects.update_or_create(
-            account=account,
-            date=date,
-            owner=self.request.user,
-            defaults=_snapshot_defaults(serializer.validated_data),
-        )
-        snapshot._sync_account_balance()
-        serializer.instance = snapshot
+        data = serializer.validated_data
+        serializer.instance = _record_snapshot(self.request, data["account"].id, data["date"], data)
+        self._invalidate()
+
+    def perform_update(self, serializer):
+        # Saving syncs the balance of the snapshot's account; moving it to another account (or another date) must
+        # also leave the balance of the old one at its own latest snapshot
+        old_account_id = serializer.instance.account_id
+        super().perform_update(serializer)
+        _sync_balance(serializer.instance.account_id)
+        if old_account_id != serializer.instance.account_id:
+            _sync_balance(old_account_id)
         self._invalidate()
 
 
@@ -197,13 +220,7 @@ class BulkSnapshotView(APIView):
 
         results = []
         for item in serializer.validated_data["snapshots"]:
-            snapshot, created = AccountSnapshot.objects.update_or_create(
-                account_id=item["account"],
-                date=date,
-                owner=request.user,
-                defaults=_snapshot_defaults(item),
-            )
-            snapshot._sync_account_balance()
+            snapshot = _record_snapshot(request, item["account"], date, item)
             results.append(AccountSnapshotSerializer(snapshot).data)
         invalidate_user_cache(request.user.pk, *FINANCIAL_NAMESPACES)
         return Response(results, status=status.HTTP_201_CREATED)

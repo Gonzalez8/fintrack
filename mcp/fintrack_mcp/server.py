@@ -62,7 +62,14 @@ Rules:
   given rather than recomputing.
 - Assets and accounts can be referenced by ticker, name or id.
 - Write tools create real records. Always show the user exactly what you are about to record and get their
-  confirmation first. Nothing can be deleted through this server; mistakes are fixed by the user in the app.
+  confirmation first. Nothing can be deleted through this server: deletions are done by the user in the app.
+- Editing (fintrack_update_transaction, _dividend, _interest, _other_income, _account_snapshot, _payroll,
+  _rental_expense) always takes two steps. First call it with apply=false (the default): nothing is saved. Show the
+  user every change as "current value → new value" (plus the position impact and warnings it returns) and ask for
+  confirmation. Only after a clear yes call it again with the same values and apply=true. One record per call; never
+  apply edits the user has not seen. Every edit and deletion (app or token) is kept in fintrack_list_changes.
+- Net amounts are never recalculated when editing: if gross, withholding or commission change, ask the user for the
+  net from the broker or payslip instead of computing it.
 - Figures come from the user's broker or bank statements: record them as given and never fill a missing figure with
   an estimate. When one is missing, ask the user.
 - fintrack_create_dividend, fintrack_create_interest and fintrack_create_other_income do not create a record that
@@ -181,6 +188,100 @@ def _page(data: Any, page: int, limit: int) -> dict[str, Any]:
         "has_more": bool(data.get("next")),
         "items": data.get("results", []),
     }
+
+
+# ------------------------------------------------------------------ editing helpers
+
+Apply = Annotated[
+    bool,
+    Field(
+        description="false (default): only preview — returns each field's current and new value and saves nothing. "
+        "true: save it, only after showing the preview to the user and getting their confirmation."
+    ),
+]
+RecordId = Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{36}$", description="Id of the record (from the list tools).")]
+Edit = Annotated[str | None, Field(description="New value; omit to keep it.")]
+EditClearable = Annotated[str | None, Field(description='New value; omit to keep it, "" clears it.')]
+EditDate = Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="New date, YYYY-MM-DD.")]
+
+CHANGE_MODELS = {
+    "transaction": "transactions.Transaction",
+    "dividend": "transactions.Dividend",
+    "interest": "transactions.Interest",
+    "other_income": "transactions.OtherIncome",
+    "account_snapshot": "assets.AccountSnapshot",
+    "payroll": "payroll.Payroll",
+    "rental_expense": "realestate.RentalExpense",
+}
+RecordType = Literal[
+    "transaction", "dividend", "interest", "other_income", "account_snapshot", "payroll", "rental_expense"
+]
+
+
+def _same(current: Any, new: Any) -> bool:
+    """Equal values, comparing numbers as numbers ("8.5" == "8.50")."""
+    if current is None or new is None:
+        return current == new
+    try:
+        return Decimal(str(current)) == Decimal(str(new))
+    except InvalidOperation:
+        return str(current) == str(new)
+
+
+def _money_edit(proposed: dict[str, Any], field: str, value: str | None, clearable: bool = False) -> None:
+    """Add a numeric field to the change: omitted keeps it, "" clears it (only where it can be empty)."""
+    if value is None:
+        return
+    if value.strip() == "":
+        if not clearable:
+            raise ToolError(f'"{field}" cannot be empty.')
+        proposed[field] = None
+        return
+    proposed[field] = _decimal(value, field)
+
+
+def _text_edit(proposed: dict[str, Any], field: str, value: str | None, required: bool = False) -> None:
+    if value is None:
+        return
+    if required and not value.strip():
+        raise ToolError(f'"{field}" cannot be empty.')
+    proposed[field] = value.strip()
+
+
+def _net_warning(record: dict[str, Any], deductions: tuple[str, ...], label: str) -> list[str]:
+    """Net is never recalculated: warn when it no longer equals gross minus the deductions."""
+    try:
+        expected = Decimal(str(record["gross"])) - sum(
+            (Decimal(str(record.get(f) or 0)) for f in deductions), Decimal("0")
+        )
+        net = Decimal(str(record["net"]))
+    except (InvalidOperation, KeyError, TypeError):
+        return []
+    if expected != net:
+        return [
+            f"{label}: net {net} is not gross − {' − '.join(deductions)} = {expected}. Net is never recalculated; "
+            "check it with the user (the broker's or payslip figure is the right one)."
+        ]
+    return []
+
+
+def _savings_changes(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Monthly-savings rows whose cash, real savings or estimated spending differ after an edit."""
+    old = {m["month"]: m for m in before}
+    out = []
+    for month in sorted({m["month"] for m in before} | {m["month"] for m in after}):
+        b, a = old.get(month), next((m for m in after if m["month"] == month), None)
+        row: dict[str, Any] = {"month": month}
+        for field in ("cash_end", "real_savings", "estimated_spending"):
+            vb, va = (b or {}).get(field), (a or {}).get(field)
+            if not _same(vb, va):
+                delta = None
+                if vb is not None and va is not None:
+                    delta = str(Decimal(str(va)) - Decimal(str(vb)))
+                row[field] = {"before": vb, "after": va, "change": delta}
+        if len(row) > 1:
+            out.append(row)
+    return out
 
 
 def create_server(client: FintrackClient) -> MCPServer:
@@ -1169,6 +1270,320 @@ def create_server(client: FintrackClient) -> MCPServer:
         for snap in created:
             snap["previous_balance"] = before.get(snap["account"])
         return {"date": snapshot_date, "snapshots": created}
+
+    # ------------------------------------------------------------------ edit (two steps)
+
+    async def edit_record(
+        path: str,
+        record_id: str,
+        proposed: dict[str, Any],
+        apply: bool,
+        warnings: Any = None,
+    ) -> dict[str, Any]:
+        """Preview (apply=false) or save (apply=true) a partial update of one record."""
+        current = await call("get", f"{path}{record_id}/")
+        changes = {
+            field: {"current": current.get(field), "new": value}
+            for field, value in proposed.items()
+            if not _same(current.get(field), value)
+        }
+        if not changes:
+            raise ToolError("Nothing to change: every value given is already the current one.")
+        merged = {**current, **{f: c["new"] for f, c in changes.items()}}
+        result: dict[str, Any] = {"id": record_id, "changes": changes, "warnings": warnings(merged) if warnings else []}
+        if not apply:
+            return {
+                **result,
+                "applied": False,
+                "current": current,
+                "message": "Nothing saved. Show the user each change (current → new) and call again with apply=true "
+                "only if they confirm.",
+            }
+        updated = await call("patch", f"{path}{record_id}/", json={f: c["new"] for f, c in changes.items()})
+        return {**result, "applied": True, "before": current, "after": updated}
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_transaction(
+        transaction_id: RecordId,
+        date: EditDate = None,
+        type: Annotated[Literal["BUY", "SELL", "GIFT"] | None, Field(description="BUY, SELL or GIFT.")] = None,
+        asset: Annotated[str | None, Field(description="Move it to another asset (ticker, name or id).")] = None,
+        account: Annotated[str | None, Field(description="Move it to another account (name or id).")] = None,
+        quantity: Edit = None,
+        price: EditClearable = None,
+        commission: Edit = None,
+        tax: Edit = None,
+        notes: EditClearable = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one buy, sale or gift (only the fields given). In two steps: apply=false previews the change and
+        its effect on the asset's position — quantity, cost, average cost and realized P&L before and after with
+        the portfolio and the fiscal cost methods, sales whose result changes, and warnings such as selling more
+        shares than held — without saving or leaving any trace; apply=true saves it after the user confirms.
+        Returns the record before and after. Nothing is deleted."""
+        proposed: dict[str, Any] = {}
+        if date is not None:
+            proposed["date"] = date
+        if type is not None:
+            proposed["type"] = type
+        if asset is not None:
+            proposed["asset"] = (await resolve_asset(asset))["id"]
+        if account is not None:
+            proposed["account"] = (await resolve_account(account))["id"]
+        _money_edit(proposed, "quantity", quantity)
+        _money_edit(proposed, "price", price, clearable=True)
+        _money_edit(proposed, "commission", commission)
+        _money_edit(proposed, "tax", tax)
+        if notes is not None:
+            proposed["notes"] = notes.strip()
+        result = await edit_record("transactions/", transaction_id, proposed, apply)
+        if not result["applied"] and set(result["changes"]) - {"notes", "account"}:
+            impact = await call(
+                "post",
+                f"transactions/{transaction_id}/preview-update/",
+                json={f: c["new"] for f, c in result["changes"].items()},
+            )
+            result["position_impact"] = impact["positions"]
+            result["warnings"] += impact["warnings"]
+        return result
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_dividend(
+        dividend_id: RecordId,
+        date: EditDate = None,
+        asset: Annotated[str | None, Field(description="Move it to another asset (ticker, name or id).")] = None,
+        shares: EditClearable = None,
+        gross: Edit = None,
+        tax: Edit = None,
+        domestic_tax: Edit = None,
+        commission: Edit = None,
+        net: Edit = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one dividend (only the fields given), e.g. to match the broker's figures. In two steps: apply=false
+        previews current → new values without saving; apply=true saves after the user confirms and returns the
+        record before and after. Net is never recalculated from the other amounts: a warning says when it no longer
+        matches gross − tax − domestic_tax − commission."""
+        proposed: dict[str, Any] = {}
+        if date is not None:
+            proposed["date"] = date
+        if asset is not None:
+            proposed["asset"] = (await resolve_asset(asset))["id"]
+        _money_edit(proposed, "shares", shares, clearable=True)
+        for field, value in (
+            ("gross", gross),
+            ("tax", tax),
+            ("domestic_tax", domestic_tax),
+            ("commission", commission),
+            ("net", net),
+        ):
+            _money_edit(proposed, field, value)
+        return await edit_record(
+            "dividends/",
+            dividend_id,
+            proposed,
+            apply,
+            lambda r: _net_warning(r, ("tax", "domestic_tax", "commission"), "Dividend"),
+        )
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_interest(
+        interest_id: RecordId,
+        date_start: EditDate = None,
+        date_end: EditDate = None,
+        account: Annotated[str | None, Field(description="Move it to another account (name or id).")] = None,
+        gross: Edit = None,
+        tax: Annotated[str | None, Field(description='New withholding; "" = not reported.')] = None,
+        commission: Edit = None,
+        net: Edit = None,
+        balance: Annotated[
+            str | None,
+            Field(description='Average balance of the period, given by the user (never derived); "" clears it.'),
+        ] = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one interest payment (only the fields given), e.g. to add the period's average balance. In two
+        steps: apply=false previews current → new values without saving; apply=true saves after the user confirms
+        and returns the record before and after. Net is never recalculated: a warning says when it no longer
+        matches gross − tax − commission."""
+        proposed: dict[str, Any] = {}
+        if date_start is not None:
+            proposed["date_start"] = date_start
+        if date_end is not None:
+            proposed["date_end"] = date_end
+        if account is not None:
+            proposed["account"] = (await resolve_account(account))["id"]
+        _money_edit(proposed, "gross", gross)
+        _money_edit(proposed, "tax", tax, clearable=True)
+        _money_edit(proposed, "commission", commission)
+        _money_edit(proposed, "net", net)
+        _money_edit(proposed, "balance", balance, clearable=True)
+
+        def warnings(record: dict[str, Any]) -> list[str]:
+            if record["date_end"] < record["date_start"]:
+                raise ToolError("date_end cannot be before date_start.")
+            return _net_warning(record, ("tax", "commission"), "Interest")
+
+        return await edit_record("interests/", interest_id, proposed, apply, warnings)
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_other_income(
+        income_id: RecordId,
+        date: EditDate = None,
+        category: Annotated[OtherIncomeCategory | None, Field(description="New type.")] = None,
+        description: Edit = None,
+        amount: Edit = None,
+        account: Annotated[
+            str | None, Field(description='Account it was paid into (name or id); "" unlinks it.')
+        ] = None,
+        notes: EditClearable = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one other-income payment (rent, freelance, side job, gift, other; only the fields given). In two
+        steps: apply=false previews current → new values without saving; apply=true saves after the user confirms
+        and returns the record before and after."""
+        proposed: dict[str, Any] = {}
+        if date is not None:
+            proposed["date"] = date
+        if category is not None:
+            proposed["category"] = category
+        _text_edit(proposed, "description", description, required=True)
+        _money_edit(proposed, "amount", amount)
+        if account is not None:
+            proposed["account"] = (await resolve_account(account))["id"] if account.strip() else None
+        _text_edit(proposed, "notes", notes)
+        return await edit_record("other-incomes/", income_id, proposed, apply)
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_account_snapshot(
+        snapshot_id: RecordId,
+        balance: Edit = None,
+        note: EditClearable = None,
+        date: EditDate = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one account balance snapshot (from fintrack_list_account_snapshots): balance, note or date. In two
+        steps: apply=false previews current → new values without saving; apply=true saves after the user confirms
+        and returns the record before and after, the account's current balance before and after (it is always its
+        latest snapshot) and savings_changes: the monthly-savings months whose figures change and by how much."""
+        proposed: dict[str, Any] = {}
+        _money_edit(proposed, "balance", balance)
+        _text_edit(proposed, "note", note)
+        if date is not None:
+            proposed["date"] = date
+        if not apply:
+            return await edit_record("account-snapshots/", snapshot_id, proposed, apply)
+
+        savings_before = await call("get", "reports/monthly-savings/")
+        accounts_before = {a["id"]: a for a in await list_accounts()}
+        result = await edit_record("account-snapshots/", snapshot_id, proposed, apply)
+        savings_after = await call("get", "reports/monthly-savings/")
+        account_id = result["after"]["account"]
+        account_after = match_account(await list_accounts(), account_id)
+        result["account_balance"] = {
+            "account": account_after["name"],
+            "before": accounts_before.get(account_id, {}).get("balance"),
+            "after": account_after.get("balance"),
+        }
+        result["savings_changes"] = _savings_changes(savings_before["months"], savings_after["months"])
+        return result
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_payroll(
+        payroll_id: RecordId,
+        period_start: EditDate = None,
+        period_end: EditDate = None,
+        concept: EditClearable = None,
+        payroll_type: Annotated[
+            Literal["MONTHLY", "BONUS", "ATRASOS", "OTHER"] | None, Field(description="New payslip type.")
+        ] = None,
+        gross: Edit = None,
+        ss_employee: Edit = None,
+        irpf_withholding: Edit = None,
+        net: Edit = None,
+        base_irpf: EditClearable = None,
+        base_cc: EditClearable = None,
+        employer_cost: EditClearable = None,
+        notes: EditClearable = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one payslip (only the fields given) to match the PDF. In two steps: apply=false previews current →
+        new values without saving; apply=true saves after the user confirms and returns the record before and
+        after. Net is never recalculated: a warning says when it differs from gross − social security − IRPF (real
+        payslips can, e.g. advances or in-kind pay)."""
+        proposed: dict[str, Any] = {}
+        if period_start is not None:
+            proposed["period_start"] = period_start
+        if period_end is not None:
+            proposed["period_end"] = period_end
+        _text_edit(proposed, "concept", concept)
+        if payroll_type is not None:
+            proposed["payroll_type"] = payroll_type
+        for field, value in (("gross", gross), ("ss_employee", ss_employee), ("irpf_withholding", irpf_withholding)):
+            _money_edit(proposed, field, value)
+        _money_edit(proposed, "net", net)
+        for field, value in (("base_irpf", base_irpf), ("base_cc", base_cc), ("employer_cost", employer_cost)):
+            _money_edit(proposed, field, value, clearable=True)
+        _text_edit(proposed, "notes", notes)
+        return await edit_record(
+            "payrolls/",
+            payroll_id,
+            proposed,
+            apply,
+            lambda r: _net_warning(r, ("ss_employee", "irpf_withholding"), "Payslip"),
+        )
+
+    @mcp.tool(annotations=EDIT)
+    async def fintrack_update_rental_expense(
+        expense_id: RecordId,
+        date: EditDate = None,
+        category: Annotated[RentalExpenseCategory | None, Field(description="New category.")] = None,
+        amount: Edit = None,
+        description: EditClearable = None,
+        apply: Apply = False,
+    ) -> dict[str, Any]:
+        """Edit one cost of a rented property (only the fields given). In two steps: apply=false previews current →
+        new values without saving; apply=true saves after the user confirms and returns the record before and
+        after."""
+        proposed: dict[str, Any] = {}
+        if date is not None:
+            proposed["date"] = date
+        if category is not None:
+            proposed["category"] = category
+        _money_edit(proposed, "amount", amount)
+        _text_edit(proposed, "description", description)
+        return await edit_record("rental-expenses/", expense_id, proposed, apply)
+
+    @mcp.tool(annotations=READ)
+    async def fintrack_list_changes(
+        record_type: Annotated[RecordType | None, Field(description="Only changes to this kind of record.")] = None,
+        record_id: Annotated[str | None, Field(description="Only changes to this record.")] = None,
+        source: Annotated[
+            Literal["WEB", "MCP"] | None, Field(description="WEB (the app) or MCP (an API token).")
+        ] = None,
+        since: Annotated[
+            str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="From this day, YYYY-MM-DD.")
+        ] = None,
+        page: Page = 1,
+        limit: Limit = DEFAULT_LIMIT,
+    ) -> dict[str, Any]:
+        """History of edits and deletions of operations, dividends, interests, other income, balance snapshots,
+        payslips and rental costs, newest first, made in the app or through an API token (with its name). An update
+        lists {field: [before, after]}; a deletion keeps the whole record, so a mistake can be redone by hand.
+        Kept for 5 years by default."""
+        data = await call(
+            "get",
+            "change-history/",
+            params={
+                "model": CHANGE_MODELS[record_type] if record_type else None,
+                "object_id": record_id,
+                "source": source,
+                "since": since,
+                "page": page,
+                "page_size": limit,
+            },
+        )
+        return _page(data, page, limit)
 
     return mcp
 

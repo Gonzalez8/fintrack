@@ -345,6 +345,35 @@ def test_backup_round_trips_avatar(client, user):
     assert bytes(UserAvatar.objects.get(user=user).data) == png
 
 
+@pytest.mark.django_db
+def test_backup_round_trips_change_history(client, user):
+    from apps.core.models import ChangeRecord
+
+    record = ChangeRecord.objects.create(
+        owner=user,
+        model="transactions.Dividend",
+        object_id="abc",
+        action="UPDATE",
+        source="MCP",
+        token_name="Claude Desktop",
+        changed_at=datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.UTC),
+        changes={"net": ["8.50", "8.40"]},
+    )
+    exported = json.loads(client.get("/api/backup/export/").content)
+    assert len(exported["change_history"]) == 1
+
+    ChangeRecord.objects.all().delete()
+    res = _import(client, exported)
+    assert res.json()["counts"]["change_history"] == 1
+    restored = ChangeRecord.objects.get(owner=user)
+    assert (restored.id, restored.token_name, restored.changes) == (
+        record.id,
+        "Claude Desktop",
+        {"net": ["8.50", "8.40"]},
+    )
+    assert restored.changed_at == record.changed_at
+
+
 def _import(client, payload):
     file = SimpleUploadedFile("backup.json", json.dumps(payload).encode(), content_type="application/json")
     return client.post("/api/backup/import/", {"file": file}, format="multipart")

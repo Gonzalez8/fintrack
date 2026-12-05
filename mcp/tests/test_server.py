@@ -59,7 +59,7 @@ async def test_tools_are_prefixed_and_annotated():
     server = create_server(FintrackClient(BASE, "ft_test"))
     async with Client(server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
-    assert len(tools) == 43 and all(name.startswith("fintrack_") for name in tools)
+    assert len(tools) == 51 and all(name.startswith("fintrack_") for name in tools)
     writes = {n for n, t in tools.items() if not t.annotations.read_only_hint}
     assert writes == {
         "fintrack_create_transaction",
@@ -77,10 +77,27 @@ async def test_tools_are_prefixed_and_annotated():
         "fintrack_create_other_income",
         "fintrack_record_rent_payment",
         "fintrack_create_rental_expense",
+        "fintrack_update_transaction",
+        "fintrack_update_dividend",
+        "fintrack_update_interest",
+        "fintrack_update_other_income",
+        "fintrack_update_account_snapshot",
+        "fintrack_update_payroll",
+        "fintrack_update_rental_expense",
     }
     # Only the tools that overwrite existing values are flagged; none deletes anything
     overwriting = {n for n, t in tools.items() if t.annotations.destructive_hint}
-    assert overwriting == {"fintrack_update_asset", "fintrack_record_account_balances"}
+    assert overwriting == {
+        "fintrack_update_asset",
+        "fintrack_record_account_balances",
+        "fintrack_update_transaction",
+        "fintrack_update_dividend",
+        "fintrack_update_interest",
+        "fintrack_update_other_income",
+        "fintrack_update_account_snapshot",
+        "fintrack_update_payroll",
+        "fintrack_update_rental_expense",
+    }
 
 
 async def test_token_is_sent_as_bearer(api):
@@ -743,3 +760,145 @@ async def test_create_other_income_other_description_is_created(api):
     args = {"date": "2026-11-28", "amount": "90", "description": "Traducción", "category": "SIDE_JOB"}
     await call("fintrack_create_other_income", args)
     assert route.called
+
+
+# ---------------------------------------------------------------- editing
+
+DIVIDEND_ID = "55555555-5555-5555-5555-555555555555"
+DIVIDEND = {
+    "id": DIVIDEND_ID,
+    "date": "2026-11-14",
+    "asset": APPLE["id"],
+    "gross": "10.00",
+    "tax": "1.50",
+    "domestic_tax": "0.00",
+    "commission": "0.00",
+    "net": "8.50",
+    "shares": None,
+}
+
+
+async def test_edit_preview_saves_nothing(api):
+    api.get(f"/dividends/{DIVIDEND_ID}/").mock(return_value=httpx.Response(200, json=DIVIDEND))
+    patch = api.patch(f"/dividends/{DIVIDEND_ID}/")
+    data = payload(await call("fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "net": "8.40", "gross": "10"}))
+    assert data["applied"] is False and not patch.called
+    # gross "10" equals "10.00": only net changes
+    assert data["changes"] == {"net": {"current": "8.50", "new": "8.40"}}
+    assert "apply=true" in data["message"]
+    assert data["warnings"] and "never recalculated" in data["warnings"][0]
+
+
+async def test_edit_apply_sends_only_the_changes_and_returns_before_and_after(api):
+    api.get(f"/dividends/{DIVIDEND_ID}/").mock(return_value=httpx.Response(200, json=DIVIDEND))
+    patch = api.patch(f"/dividends/{DIVIDEND_ID}/").mock(
+        return_value=httpx.Response(200, json={**DIVIDEND, "tax": "1.60", "net": "8.40"})
+    )
+    data = payload(
+        await call(
+            "fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "tax": "1.60", "net": "8.40", "apply": True}
+        )
+    )
+    assert json.loads(patch.calls.last.request.content) == {"tax": "1.60", "net": "8.40"}
+    assert (data["applied"], data["before"]["net"], data["after"]["net"]) == (True, "8.50", "8.40")
+    assert data["warnings"] == []
+
+
+async def test_edit_without_changes_is_an_error(api):
+    api.get(f"/dividends/{DIVIDEND_ID}/").mock(return_value=httpx.Response(200, json=DIVIDEND))
+    assert "Nothing to change" in error_text(
+        await call("fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "net": "8.5"})
+    )
+
+
+async def test_required_amount_cannot_be_cleared(api):
+    api.get(f"/dividends/{DIVIDEND_ID}/").mock(return_value=httpx.Response(200, json=DIVIDEND))
+    assert "cannot be empty" in error_text(
+        await call("fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "gross": ""})
+    )
+
+
+async def test_interest_empty_tax_means_not_reported(api):
+    interest_id = "66666666-6666-6666-6666-666666666666"
+    interest = {
+        "id": interest_id,
+        "date_start": "2026-10-01",
+        "date_end": "2026-10-31",
+        "account": BROKER["id"],
+        "gross": "40.00",
+        "tax": "7.60",
+        "commission": "0.00",
+        "net": "32.40",
+        "balance": None,
+    }
+    api.get(f"/interests/{interest_id}/").mock(return_value=httpx.Response(200, json=interest))
+    data = payload(await call("fintrack_update_interest", {"interest_id": interest_id, "tax": "", "balance": "19100"}))
+    assert data["changes"] == {"tax": {"current": "7.60", "new": None}, "balance": {"current": None, "new": "19100"}}
+
+
+async def test_transaction_preview_adds_the_position_impact(api):
+    tx_id = "77777777-7777-7777-7777-777777777777"
+    tx = {
+        "id": tx_id,
+        "date": "2026-01-10",
+        "type": "BUY",
+        "asset": APPLE["id"],
+        "account": BROKER["id"],
+        "quantity": "10.000000",
+        "price": "100.000000",
+        "commission": "0.00",
+        "tax": "0.00",
+        "notes": "",
+    }
+    api.get(f"/transactions/{tx_id}/").mock(return_value=httpx.Response(200, json=tx))
+    impact = api.post(f"/transactions/{tx_id}/preview-update/").mock(
+        return_value=httpx.Response(200, json={"positions": [{"asset_name": "Apple"}], "warnings": ["oversell"]})
+    )
+    patch = api.patch(f"/transactions/{tx_id}/")
+    data = payload(await call("fintrack_update_transaction", {"transaction_id": tx_id, "quantity": "5"}))
+    assert json.loads(impact.calls.last.request.content) == {"quantity": "5"}
+    assert data["position_impact"] == [{"asset_name": "Apple"}] and data["warnings"] == ["oversell"]
+    assert not patch.called
+
+
+async def test_snapshot_apply_reports_balance_and_savings_changes(api):
+    snap_id = "88888888-8888-8888-8888-888888888888"
+    snap = {"id": snap_id, "account": BROKER["id"], "date": "2026-12-01", "balance": "1000.00", "note": ""}
+    api.get(f"/account-snapshots/{snap_id}/").mock(return_value=httpx.Response(200, json=snap))
+    api.patch(f"/account-snapshots/{snap_id}/").mock(
+        return_value=httpx.Response(200, json={**snap, "balance": "1200.00"})
+    )
+    api.get("/accounts/").mock(
+        side_effect=[
+            httpx.Response(200, json=page([{**BROKER, "balance": "1000.00"}])),
+            httpx.Response(200, json=page([{**BROKER, "balance": "1200.00"}])),
+        ]
+    )
+    row = {"month": "2026-11", "cash_end": "1000.00", "real_savings": "300.00", "estimated_spending": "500.00"}
+    api.get("/reports/monthly-savings/").mock(
+        side_effect=[
+            httpx.Response(200, json={"months": [row]}),
+            httpx.Response(
+                200,
+                json={
+                    "months": [{**row, "cash_end": "1200.00", "real_savings": "500.00", "estimated_spending": "300.00"}]
+                },
+            ),
+        ]
+    )
+    data = payload(
+        await call("fintrack_update_account_snapshot", {"snapshot_id": snap_id, "balance": "1200", "apply": True})
+    )
+    assert data["account_balance"] == {"account": "Trade Republic", "before": "1000.00", "after": "1200.00"}
+    (change,) = data["savings_changes"]
+    assert change["month"] == "2026-11"
+    assert change["real_savings"] == {"before": "300.00", "after": "500.00", "change": "200.00"}
+    assert change["estimated_spending"]["change"] == "-200.00"
+
+
+async def test_list_changes_maps_the_record_type(api):
+    route = api.get("/change-history/").mock(return_value=httpx.Response(200, json=page([{"action": "UPDATE"}])))
+    data = payload(await call("fintrack_list_changes", {"record_type": "account_snapshot", "source": "MCP"}))
+    params = route.calls.last.request.url.params
+    assert (params["model"], params["source"]) == ("assets.AccountSnapshot", "MCP")
+    assert data["items"] == [{"action": "UPDATE"}]

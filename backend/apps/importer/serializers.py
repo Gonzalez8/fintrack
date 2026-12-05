@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from apps.assets.models import Account, AccountSnapshot, Asset, PortfolioSnapshot, Settings
+from apps.core.models import ChangeRecord
 from apps.payroll.models import Employer, Payroll
 from apps.realestate.models import Amortization, Lease, Property, RentalExpense
 from apps.reports.models import SavingsGoal
@@ -252,4 +253,11 @@ class BackupRentalExpenseSerializer(serializers.ModelSerializer):
     class Meta:
         model = RentalExpense
         fields = ["id", "property", "date", "category", "amount", "description"]
+        extra_kwargs = {"id": {"read_only": False}}
+
+
+class BackupChangeRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ChangeRecord
+        fields = ["id", "model", "object_id", "action", "source", "token_name", "changed_at", "changes"]
         extra_kwargs = {"id": {"read_only": False}}

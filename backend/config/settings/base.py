@@ -217,6 +217,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.transactions.tasks.detect_dividends_all_users_task",
         "schedule": 86400.0,  # daily
     },
+    "purge-change-history": {
+        "task": "apps.core.tasks.purge_change_history_task",
+        "schedule": 86400.0,  # daily
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -238,3 +242,6 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 # values: "regex-es". Future values may include "ai-claude" or similar.
 # See ADR-008 for the strategy pattern.
 PAYSLIP_PARSER = os.environ.get("PAYSLIP_PARSER", "regex-es")
+
+# Days the change history of financial records (core.ChangeRecord) is kept; 0 keeps it forever. Default 5 years.
+CHANGE_HISTORY_RETENTION_DAYS = int(os.environ.get("CHANGE_HISTORY_RETENTION_DAYS", "1825"))

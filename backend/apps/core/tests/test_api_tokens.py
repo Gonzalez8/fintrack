@@ -108,6 +108,25 @@ class TestScopes:
         assert res.status_code == 403
         assert Transaction.objects.filter(pk=tx.pk).exists()
 
+    def test_no_token_can_bulk_delete_payslips(self, user):
+        from apps.payroll.models import Employer, Payroll
+
+        employer = Employer.objects.create(owner=user, name="ACME")
+        payroll = Payroll.objects.create(
+            owner=user,
+            employer=employer,
+            period_start=datetime.date(2026, 10, 1),
+            period_end=datetime.date(2026, 10, 31),
+            gross=Decimal("3000"),
+            ss_employee=Decimal("200"),
+            irpf_withholding=Decimal("500"),
+            net=Decimal("2300"),
+        )
+        _, key = ApiToken.issue(user, "rw", ApiToken.Scope.WRITE)
+        res = bearer(key).post("/api/payrolls/bulk-delete/", {"ids": [str(payroll.id)]}, format="json")
+        assert res.status_code == 403
+        assert Payroll.objects.filter(pk=payroll.pk).exists()
+
     def test_token_only_sees_its_owners_data(self, user, db):
         other = User.objects.create_user(username="other", password="x")
         Asset.objects.create(owner=other, name="Hidden", ticker="HID", currency="EUR", current_price=Decimal("1"))

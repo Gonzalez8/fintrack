@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.31.0] - 2026-12-05
+
+### Changed
+
+- **Savings: each row is the month its photo closes.** A balance photo taken on the 1st–10th closes the previous month (the 1 December photo is November, with November's payslip and spending); a later one closes its own month. The figures were already measured between photos, so only the labels move: if you photograph at the start of the month your rows move one month earlier, the annual totals now run January–December (closed by the early-January photo) and notes appear in the month their photo closes. The current month stays open, without figures, until its photo. A row after a skipped photo says how many months it covers, and the monthly average divides by months. (#155)
+
+### Added
+
+- **Savings: months without a payslip.** For 45 days after the photo a month with no monthly payslip shows "payslip missing" with a provisional spending (as if the last salary had been paid again), kept out of averages and totals; afterwards the spending is computed with the income there is and labelled "no payslip recorded" (months without salary). Recording the payslip at any time fixes the month. The AI assistant's savings tools and the advisor skill explain both cases. (#155)
+
+### Migration notes
+
+- None. Re-upload the advisor skill (`fintrack-advisor.zip`): its guide to reading savings changed.
+
 ## [2.30.0] - 2026-12-01
 
 ### Added

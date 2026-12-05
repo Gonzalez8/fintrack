@@ -384,6 +384,8 @@ INCOME_KINDS = ("payroll", "other", "investment")
 
 # A photo taken on these first days of a month closes the previous month (the balance already holds its payslip)
 CLOSING_PHOTO_LAST_DAY = 10
+# Days after the closing photo during which a missing payslip is taken as "not recorded yet" (the PDF arrives late)
+PAYSLIP_GRACE_DAYS = 45
 
 
 def closed_month(day):
@@ -442,11 +444,11 @@ def _income_by_snapshot_period(events, month_end_dates):
     return periods
 
 
-def _income_fields(income, real_savings, missing_payroll=False):
-    """Income of a month and the spending it implies: what came in minus what was saved. Without the month's
-    payslip the spending would be short by its whole net, so it stays empty."""
+def _income_fields(income, real_savings, payslip_pending=False):
+    """Income of a month and the spending it implies: what came in minus what was saved. While the month's payslip
+    is pending the spending would be short by its whole net, so it stays empty."""
     total = sum((income[kind] for kind in INCOME_KINDS), Decimal("0"))
-    spending = total - real_savings if real_savings is not None and total > 0 and not missing_payroll else None
+    spending = total - real_savings if real_savings is not None and total > 0 and not payslip_pending else None
     cents = Decimal("0.01")
     return {
         "income_payroll": str(income["payroll"].quantize(cents)),
@@ -457,11 +459,26 @@ def _income_fields(income, real_savings, missing_payroll=False):
     }
 
 
+def _provisional_spending(payroll_status, income, real_savings, missing, regular_nets, photo_date, cents):
+    """Spending of a month whose payslip is pending, assuming the last regular net before its photo was paid again
+    for each missing payslip. Only a hint for the user: never added to averages or totals."""
+    if payroll_status != "PENDING" or real_savings is None:
+        return None
+    nets = [net for end, net in regular_nets if end <= photo_date]
+    if not nets:
+        return None
+    total = sum((income[kind] for kind in INCOME_KINDS), Decimal("0")) + nets[-1] * missing
+    return str((total - real_savings).quantize(cents))
+
+
 def monthly_savings(user, start_date=None, end_date=None):
     """Savings per closed month. Each row is the month its last balance photo closes (``closed_month``: a photo on
     the 1st–10th closes the previous month), measured at that photo: cash, money invested up to it and the income
-    received since the previous row's photo. ``months_covered`` > 1 when photos were skipped; ``missing_payroll``
-    when the month has no regular payslip yet while the previous one had (its spending stays empty).
+    received since the previous row's photo. ``months_covered`` > 1 when photos were skipped.
+    ``payroll_status`` compares the regular (MONTHLY) payslips with the months covered, once the user has had one:
+    OK; PENDING within PAYSLIP_GRACE_DAYS of the photo (the PDF usually arrives late: ``estimated_spending`` stays
+    empty and ``provisional_spending`` assumes the last regular net was paid again, kept out of every total);
+    NOT_RECORDED afterwards (no salary that month, or forgotten: the spending is computed with the income there is).
     ``open_month`` is the month after the last closed one, still waiting for its photo (null if it has not
     started yet)."""
     from apps.assets.models import AccountSnapshot
@@ -509,6 +526,13 @@ def monthly_savings(user, start_date=None, end_date=None):
     prev_cash = None
     prev_inv_cost = None
     prev_had_payroll = False
+    regular_nets = list(
+        Payroll.objects.filter(owner=user, payroll_type=Payroll.PayrollType.MONTHLY)
+        .order_by("period_end")
+        .values_list("period_end", "net")
+    )
+    today = timezone.localdate()
+    cents = Decimal("0.01")
 
     for month in sorted(monthly_cash):
         while tx_idx < len(cost_timeline) and cost_timeline[tx_idx][0] <= month_end_dates[month]:
@@ -520,7 +544,13 @@ def monthly_savings(user, start_date=None, end_date=None):
         income = income_by_month[month]
         months_covered = _months_between(prev_month, month) if prev_month is not None else None
         payslips = income["monthly_payroll"]
-        missing_payroll = prev_had_payroll and payslips < (months_covered or 1)
+        missing = (months_covered or 1) - payslips if prev_had_payroll else 0
+        if missing <= 0:
+            payroll_status = "OK"
+        elif (today - month_end_dates[month]).days <= PAYSLIP_GRACE_DAYS:
+            payroll_status = "PENDING"
+        else:
+            payroll_status = "NOT_RECORDED"
 
         cash_delta = (cash_end - prev_cash) if prev_cash is not None else None
         inv_cost_delta = (inv_cost_end - prev_inv_cost) if prev_inv_cost is not None else None
@@ -537,8 +567,11 @@ def monthly_savings(user, start_date=None, end_date=None):
                     "investment_cost_end": str(inv_cost_end),
                     "investment_cost_delta": str(inv_cost_delta) if inv_cost_delta is not None else None,
                     "real_savings": str(real_savings) if real_savings is not None else None,
-                    **_income_fields(income, real_savings, missing_payroll),
-                    "missing_payroll": missing_payroll,
+                    **_income_fields(income, real_savings, payroll_status == "PENDING"),
+                    "payroll_status": payroll_status,
+                    "provisional_spending": _provisional_spending(
+                        payroll_status, income, real_savings, missing, regular_nets, month_end_dates[month], cents
+                    ),
                     "comments": monthly_comments.get(month, []),
                 }
             )
@@ -546,7 +579,7 @@ def monthly_savings(user, start_date=None, end_date=None):
         prev_month = month
         prev_cash = cash_end
         prev_inv_cost = inv_cost_end
-        prev_had_payroll = payslips > 0 or missing_payroll
+        prev_had_payroll = payslips > 0 or missing > 0
 
     last_year, last_mon = int(prev_month[:4]), int(prev_month[5:])
     next_month = f"{last_year + 1:04d}-01" if last_mon == 12 else f"{last_year:04d}-{last_mon + 1:02d}"
@@ -560,7 +593,7 @@ def monthly_savings(user, start_date=None, end_date=None):
 
 def annual_savings(user):
     """Aggregate the closed months of ``monthly_savings`` by year (2026 = January to December 2026, closed by the
-    photo of early January 2027) + patrimonio evolution. ``spending_incomplete`` when a month lacks its payslip."""
+    photo of early January 2027) + patrimonio evolution. ``spending_incomplete`` when a month's payslip is still PENDING."""
     savings_result = monthly_savings(user)
     months_data = savings_result["months"]
     patrimonio_data = patrimonio_evolution(user)
@@ -607,7 +640,7 @@ def annual_savings(user):
         entry["investment_cost_end"] = Decimal(m["investment_cost_end"])
         entry["months_count"] += m["months_covered"] or 1
         entry["_last_photo_month"] = m["snapshot_date"][:7]
-        entry["spending_incomplete"] = entry["spending_incomplete"] or m["missing_payroll"]
+        entry["spending_incomplete"] = entry["spending_incomplete"] or m["payroll_status"] == "PENDING"
 
     # Attach patrimony from patrimonio_evolution at the photo that closes the year (early January of the next one)
     for _year, entry in years.items():

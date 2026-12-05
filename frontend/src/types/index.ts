@@ -651,8 +651,11 @@ export interface MonthlySavingsPoint {
   income_total: string;
   /** income_total − real_savings; null without income or without a previous month */
   estimated_spending: string | null;
-  /** No regular payslip recorded for the month yet (the previous one had): spending stays null */
-  missing_payroll: boolean;
+  /** Regular payslips vs months covered: PENDING within 45 days of the photo (spending null, see
+   * provisional_spending), NOT_RECORDED afterwards (spending computed with the income there is) */
+  payroll_status: "OK" | "PENDING" | "NOT_RECORDED";
+  /** PENDING only: spending assuming the last regular net was paid again; never part of averages or totals */
+  provisional_spending: string | null;
   comments: MonthlySavingsComment[];
 }
 
@@ -688,7 +691,7 @@ export interface AnnualSavingsPoint {
   income_investment: string;
   total_income: string;
   total_estimated_spending: string | null;
-  /** Some month of the year lacks its payslip, so its spending is not counted */
+  /** Some month of the year has its payslip PENDING, so its spending is not counted */
   spending_incomplete: boolean;
 }
 

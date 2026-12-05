@@ -521,8 +521,11 @@
   "savings.monthsCovered": "{n} Monate",
   "savings.monthsCoveredHelp": "Für einen Monat fehlt der Snapshot: Diese Zeile fasst Ersparnis und Einnahmen mehrerer Monate zusammen.",
   "savings.missingPayroll": "Gehaltsabrechnung fehlt",
-  "savings.missingPayrollHelp": "Für diesen Monat ist noch keine Gehaltsabrechnung erfasst. Die Ersparnis stimmt (sie kommt aus den Snapshots), die Ausgaben werden erst nach dem Erfassen berechnet.",
-  "savings.spendingIncompleteHelp": "Für einen Monat des Jahres fehlt die Gehaltsabrechnung: Seine Ausgaben sind nicht enthalten.",
+  "savings.missingPayrollHelp": "Für diesen Monat ist noch keine Gehaltsabrechnung erfasst (das PDF kommt oft später). Die Ersparnis stimmt, weil sie aus den Snapshots kommt; die Ausgaben werden nach dem Erfassen berechnet.",
+  "savings.noPayrollHelp": "Nach 45 Tagen ohne Abrechnung werden die Ausgaben mit den vorhandenen Einnahmen berechnet (Monate ohne Gehalt). Falls du sie vergessen hast, erfasse sie und es korrigiert sich.",
+  "savings.noPayroll": "Keine Abrechnung erfasst",
+  "savings.provisionalSpendingHelp": "Vorläufige Ausgaben unter der Annahme, dass du so viel wie in deiner letzten monatlichen Abrechnung erhalten hast. Nicht in Durchschnitten oder Summen enthalten.",
+  "savings.spendingIncompleteHelp": "Für einen Monat des Jahres steht die Gehaltsabrechnung noch aus: Seine Ausgaben sind nicht enthalten.",
 
   "savings.goals": "Sparziele",
   "savings.createGoal": "Ziel erstellen",

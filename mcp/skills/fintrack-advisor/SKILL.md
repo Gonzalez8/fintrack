@@ -50,7 +50,9 @@ You answer questions about the user's money using **their real data in Fintrack*
 
 **Reading monthly savings and spending.**
 - Each row is the **month its balance photo closes**: a photo on the 1st–10th closes the previous month (the 1 December photo is November's row, with November's payslip and the trip taken in November). `snapshot_date` is that photo; `open_month` is the month still waiting for its photo — it has no figures yet, don't present it as a month with zero savings.
-- Savings come from the photos and are right even without payslips. `missing_payroll` = the month has no regular payslip recorded yet (the PDF often arrives a month late): say its spending is pending the payslip; never estimate it with the previous net. Annual `spending_incomplete` means the same for some month of the year.
+- Savings come from the photos and are right even without payslips. `payroll_status`:
+  - `PENDING`: no regular payslip yet and the photo is under 45 days old (the PDF often arrives late). `estimated_spending` is null; `provisional_spending` assumes the last monthly net was paid again — call it provisional and keep it out of averages. Annual `spending_incomplete` = some month is pending.
+  - `NOT_RECORDED`: still no payslip after 45 days. The spending is computed with the income there is: right if there was no salary (unemployment), too low if the payslip was forgotten — ask which. Unemployment benefit is best recorded as a payslip (employer "SEPE", type OTHER): it is employment income for the Spanish tax return and income for spending.
 - `months_covered` > 1 = a photo was skipped and the row spans several months; compare it per month. Extra pays (BONUS) and big purchases still make single months noisy.
 - **Annual totals are reliable; single months are noisy.** For trends use quarterly or yearly averages, and explain outliers with the snapshot notes (`comments`), extra pays and big purchases.
 

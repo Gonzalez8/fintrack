@@ -528,20 +528,24 @@ class TestClosedMonths:
         september, october, november = result["months"]
         assert [m["month"] for m in result["months"]] == ["2026-09", "2026-10", "2026-11"]
         assert october["snapshot_date"] == "2026-11-01"
-        assert (october["income_payroll"], october["estimated_spending"], october["missing_payroll"]) == (
+        assert (october["income_payroll"], october["estimated_spending"], october["payroll_status"]) == (
             "3000.00",
             "500.00",
-            False,
+            "OK",
         )
-        # The savings come from the photos, so they stand; the spending would be short by a whole payslip
+        assert october["provisional_spending"] is None
+        # The savings come from the photos, so they stand; the spending would be short by a whole payslip, so only
+        # a provisional one assuming October's net (3,000) was paid again: 3,000 in − 3,000 saved
         assert Decimal(november["real_savings"]) == 3000
-        assert (november["missing_payroll"], november["estimated_spending"]) == (True, None)
+        assert (november["payroll_status"], november["estimated_spending"]) == ("PENDING", None)
+        assert november["provisional_spending"] == "0.00"
         # December has not been closed by any photo: no row, only open
         assert result["open_month"] == "2026-12"
 
         _payslip(user, employer, 2026, 11)
         november = monthly_savings(user)["months"][-1]
-        assert (november["missing_payroll"], november["estimated_spending"]) == (False, "0.00")
+        assert (november["payroll_status"], november["estimated_spending"]) == ("OK", "0.00")
+        assert november["provisional_spending"] is None
 
     def test_last_candidate_photo_closes_the_month(self, user, settings_fifo, account, december_2026):
         _snap(user, account, datetime.date(2026, 10, 30), 1000)
@@ -572,7 +576,7 @@ class TestClosedMonths:
         _, september, november = result["months"]
         assert (september["months_covered"], november["months_covered"]) == (1, 2)
         # Two payslips for the two months: nothing missing
-        assert (november["income_payroll"], november["missing_payroll"]) == ("6000.00", False)
+        assert (november["income_payroll"], november["payroll_status"]) == ("6000.00", "OK")
         # 1,000 + 4,000 over three months
         assert result["stats"]["avg_monthly_delta"] == "1666.67"
 
@@ -584,12 +588,34 @@ class TestClosedMonths:
         _snap(user, account, datetime.date(2026, 11, 1), 2000)
         _snap(user, account, datetime.date(2026, 12, 1), 3000)
 
-        assert monthly_savings(user)["months"][-1]["missing_payroll"] is True
+        assert monthly_savings(user)["months"][-1]["payroll_status"] == "PENDING"
 
     def test_without_payslips_nothing_is_missing(self, user, settings_fifo, account, december_2026):
         _snap(user, account, datetime.date(2026, 10, 1), 1000)
         _snap(user, account, datetime.date(2026, 11, 1), 2000)
-        assert not any(m["missing_payroll"] for m in monthly_savings(user)["months"])
+        assert {m["payroll_status"] for m in monthly_savings(user)["months"]} == {"OK"}
+
+    def test_months_without_salary_after_the_grace_period(self, user, settings_fifo, account, monkeypatch):
+        """Laid off for three months: once PAYSLIP_GRACE_DAYS have passed the months are computed with the income
+        there is (rent of a room) and labelled NOT_RECORDED; only the latest one is still pending."""
+        employer = Employer.objects.create(owner=user, name="ACME")
+        _payslip(user, employer, 2026, 6)
+        _snap(user, account, datetime.date(2026, 6, 1), 7500)
+        for month in range(7, 12):
+            _snap(user, account, datetime.date(2026, month, 1), 10000 - (month - 7) * 500)
+            OtherIncome.objects.create(
+                owner=user, date=datetime.date(2026, month, 15), description="Room", amount=Decimal("400")
+            )
+        monkeypatch.setattr("apps.reports.services.timezone.localdate", lambda: datetime.date(2026, 11, 20))
+
+        _, june, july, august, september, october = monthly_savings(user)["months"]
+        assert june["payroll_status"] == "OK"
+        assert [m["payroll_status"] for m in (july, august, september)] == ["NOT_RECORDED"] * 3
+        # 400 of rent in, 500 less in the account → 900 spent
+        assert (july["estimated_spending"], july["provisional_spending"]) == ("900.00", None)
+        # Closed by the 1 November photo, 19 days ago: maybe the PDF has not arrived
+        assert (october["payroll_status"], october["estimated_spending"]) == ("PENDING", None)
+        assert october["provisional_spending"] == "3900.00"  # 3,000 of June's net + 400 − (−500)
 
     def test_notes_show_in_the_month_their_photo_closes(self, user, settings_fifo, account, december_2026):
         AccountSnapshot.objects.create(

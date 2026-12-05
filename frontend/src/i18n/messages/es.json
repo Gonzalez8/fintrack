@@ -521,8 +521,11 @@
   "savings.monthsCovered": "{n} meses",
   "savings.monthsCoveredHelp": "Faltó la foto de algún mes: esta fila reúne el ahorro y los ingresos de varios meses.",
   "savings.missingPayroll": "Falta nómina",
-  "savings.missingPayrollHelp": "Este mes aún no tiene nómina registrada. El ahorro es correcto (sale de las fotos), pero el gasto no se calcula hasta que la registres.",
-  "savings.spendingIncompleteHelp": "Algún mes del año no tiene nómina registrada: su gasto no está incluido.",
+  "savings.missingPayrollHelp": "Este mes aún no tiene nómina registrada (el PDF suele llegar más tarde). El ahorro es correcto porque sale de las fotos; el gasto se calcula cuando la registres.",
+  "savings.noPayrollHelp": "Pasados 45 días sin nómina, el gasto se calcula con los ingresos que hay (meses sin sueldo). Si se te olvidó, regístrala y se corrige sola.",
+  "savings.noPayroll": "Sin nómina registrada",
+  "savings.provisionalSpendingHelp": "Gasto provisional, suponiendo que cobraste lo mismo que en tu última nómina mensual. No entra en medias ni totales.",
+  "savings.spendingIncompleteHelp": "Algún mes del año tiene la nómina pendiente: su gasto no está incluido.",
 
   "savings.goals": "Objetivos de ahorro",
   "savings.createGoal": "Crear objetivo",

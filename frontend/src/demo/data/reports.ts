@@ -172,7 +172,8 @@ type DemoIncomeFields =
   | "estimated_spending"
   | "snapshot_date"
   | "months_covered"
-  | "missing_payroll";
+  | "payroll_status"
+  | "provisional_spending";
 
 // The photo that closes a month is taken on the 1st of the next one
 function demoClosingPhoto(month: string): string {
@@ -197,7 +198,8 @@ function withDemoIncome(m: Omit<MonthlySavingsPoint, DemoIncomeFields>): Monthly
     estimated_spending: saved === null ? null : (total - saved).toFixed(2),
     snapshot_date: demoClosingPhoto(m.month),
     months_covered: saved === null ? null : 1,
-    missing_payroll: false,
+    payroll_status: "OK",
+    provisional_spending: null,
   };
 }
 

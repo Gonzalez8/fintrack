@@ -521,8 +521,11 @@
   "savings.monthsCovered": "{n} mesi",
   "savings.monthsCoveredHelp": "Manca lo snapshot di un mese: questa riga riunisce risparmio ed entrate di più mesi.",
   "savings.missingPayroll": "Busta paga mancante",
-  "savings.missingPayrollHelp": "Nessuna busta paga registrata per questo mese. Il risparmio è corretto (viene dagli snapshot), ma la spesa non si calcola finché non la registri.",
-  "savings.spendingIncompleteHelp": "Un mese dell'anno non ha busta paga registrata: la sua spesa non è inclusa.",
+  "savings.missingPayrollHelp": "Nessuna busta paga registrata per questo mese (il PDF spesso arriva dopo). Il risparmio è corretto perché viene dagli snapshot; la spesa si calcola quando la registri.",
+  "savings.noPayrollHelp": "Dopo 45 giorni senza busta paga, la spesa si calcola con le entrate presenti (mesi senza stipendio). Se l'hai dimenticata, registrala e si corregge da sola.",
+  "savings.noPayroll": "Nessuna busta paga registrata",
+  "savings.provisionalSpendingHelp": "Spesa provvisoria, supponendo che tu abbia incassato quanto nell'ultima busta paga mensile. Non inclusa in medie né totali.",
+  "savings.spendingIncompleteHelp": "Un mese dell'anno ha la busta paga in sospeso: la sua spesa non è inclusa.",
 
   "savings.goals": "Obiettivi di risparmio",
   "savings.createGoal": "Crea obiettivo",

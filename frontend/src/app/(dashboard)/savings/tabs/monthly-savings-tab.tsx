@@ -146,15 +146,34 @@ function IncomeCell({ m }: { m: MonthlySavingsPoint }) {
   );
 }
 
-function SpendingCell({ value, missingPayroll = false }: { value: string | null; missingPayroll?: boolean }) {
+function SpendingCell({ m }: { m: MonthlySavingsPoint }) {
   const t = useTranslations();
-  if (missingPayroll) {
+  if (m.payroll_status === "PENDING") {
     return (
-      <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400" title={t("savings.missingPayrollHelp")}>
-        {t("savings.missingPayroll")}
+      <span className="inline-flex flex-col items-end font-mono text-[11px] leading-tight" title={t("savings.missingPayrollHelp")}>
+        <span className="text-amber-600 dark:text-amber-400">{t("savings.missingPayroll")}</span>
+        {m.provisional_spending !== null && (
+          <span className="italic text-muted-foreground" title={t("savings.provisionalSpendingHelp")}>
+            ≈ {formatMoney(m.provisional_spending)}
+          </span>
+        )}
       </span>
     );
   }
+  if (m.estimated_spending === null) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="inline-flex flex-col items-end leading-tight">
+      <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">{formatMoney(m.estimated_spending)}</span>
+      {m.payroll_status === "NOT_RECORDED" && (
+        <span className="font-mono text-[10px] text-muted-foreground" title={t("savings.noPayrollHelp")}>
+          {t("savings.noPayroll")}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function AvgSpendingCell({ value }: { value: string | null }) {
   if (value === null) return <span className="text-muted-foreground">—</span>;
   return <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">{formatMoney(value)}</span>;
 }
@@ -230,7 +249,7 @@ function MobileMonthCard({
           <p><DeltaCell value={m.investment_cost_delta} /></p>
         </div>
       </div>
-      {(parseFloat(m.income_total) > 0 || m.missing_payroll) && (
+      {(parseFloat(m.income_total) > 0 || m.payroll_status !== "OK") && (
         <div className="mt-1.5 grid grid-cols-3 gap-x-2 text-[11px] font-mono">
           <div>
             <p className="text-muted-foreground/60 mb-0.5">{t("savings.income")}</p>
@@ -242,7 +261,7 @@ function MobileMonthCard({
           </div>
           <div>
             <p className="text-muted-foreground/60 mb-0.5">{t("savings.estimatedSpending")}</p>
-            <p><SpendingCell value={m.estimated_spending} missingPayroll={m.missing_payroll} /></p>
+            <p><SpendingCell m={m} /></p>
           </div>
         </div>
       )}
@@ -664,7 +683,7 @@ export function MonthlySavingsTab() {
                                       <IncomeCell m={m} />
                                     </TableCell>
                                     <TableCell className="text-right text-sm">
-                                      <SpendingCell value={m.estimated_spending} missingPayroll={m.missing_payroll} />
+                                      <SpendingCell m={m} />
                                     </TableCell>
                                   </TableRow>
                                 );
@@ -704,7 +723,7 @@ export function MonthlySavingsTab() {
                               <IncomeCell m={m} />
                             </TableCell>
                             <TableCell className="text-right text-sm">
-                              <SpendingCell value={m.estimated_spending} missingPayroll={m.missing_payroll} />
+                              <SpendingCell m={m} />
                             </TableCell>
                           </TableRow>
                         );
@@ -723,7 +742,7 @@ export function MonthlySavingsTab() {
                       </TableCell>
                       <TableCell className="text-right">—</TableCell>
                       <TableCell className="text-right">
-                        <SpendingCell value={avgSpending} />
+                        <AvgSpendingCell value={avgSpending} />
                       </TableCell>
                     </TableRow>
                   </TableFooter>

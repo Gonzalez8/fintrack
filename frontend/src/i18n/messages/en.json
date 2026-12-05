@@ -521,8 +521,11 @@
   "savings.monthsCovered": "{n} months",
   "savings.monthsCoveredHelp": "A month's photo is missing: this row combines the savings and income of several months.",
   "savings.missingPayroll": "Payslip missing",
-  "savings.missingPayrollHelp": "No payslip recorded for this month yet. Savings are right (they come from the photos), but spending is not calculated until you record it.",
-  "savings.spendingIncompleteHelp": "A month of the year has no payslip recorded: its spending is not included.",
+  "savings.missingPayrollHelp": "No payslip recorded for this month yet (the PDF often arrives later). Savings are right because they come from the photos; spending is calculated once you record it.",
+  "savings.noPayrollHelp": "After 45 days without a payslip, spending is calculated with the income there is (months without salary). If you forgot it, record it and it corrects itself.",
+  "savings.noPayroll": "No payslip recorded",
+  "savings.provisionalSpendingHelp": "Provisional spending, assuming you were paid the same as in your last monthly payslip. Not included in averages or totals.",
+  "savings.spendingIncompleteHelp": "A month of the year has its payslip pending: its spending is not included.",
 
   "savings.goals": "Savings goals",
   "savings.createGoal": "Create goal",

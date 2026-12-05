@@ -521,8 +521,11 @@
   "savings.monthsCovered": "{n} mois",
   "savings.monthsCoveredHelp": "Le relevé d'un mois manque : cette ligne regroupe l'épargne et les revenus de plusieurs mois.",
   "savings.missingPayroll": "Fiche de paie manquante",
-  "savings.missingPayrollHelp": "Aucune fiche de paie enregistrée pour ce mois. L'épargne est correcte (elle vient des relevés), mais les dépenses ne sont calculées qu'une fois la fiche enregistrée.",
-  "savings.spendingIncompleteHelp": "Un mois de l'année n'a pas de fiche de paie : ses dépenses ne sont pas incluses.",
+  "savings.missingPayrollHelp": "Aucune fiche de paie enregistrée pour ce mois (le PDF arrive souvent plus tard). L'épargne est correcte car elle vient des relevés ; les dépenses sont calculées une fois la fiche enregistrée.",
+  "savings.noPayrollHelp": "Après 45 jours sans fiche de paie, les dépenses sont calculées avec les revenus disponibles (mois sans salaire). Si tu l'as oubliée, enregistre-la et tout se corrige.",
+  "savings.noPayroll": "Aucune fiche enregistrée",
+  "savings.provisionalSpendingHelp": "Dépenses provisoires, en supposant que tu as touché autant que sur ta dernière fiche de paie mensuelle. Non incluses dans les moyennes ni les totaux.",
+  "savings.spendingIncompleteHelp": "Un mois de l'année a sa fiche de paie en attente : ses dépenses ne sont pas incluses.",
 
   "savings.goals": "Objectifs d'épargne",
   "savings.createGoal": "Créer un objectif",

@@ -48,7 +48,8 @@ Where to look:
   invested (investment cost delta), so investing does not count as spending. Each month/year also carries its income
   (net payslips, other income, net dividends and interests) and estimated_spending = income − real savings.
   Each row is the month its balance photo closes (a photo on the 1st–10th closes the previous month). A month
-  flagged missing_payroll has no spending until its payslip is recorded: say so, never fill it in.
+  with payroll_status PENDING has no spending yet (only a provisional_spending assuming the last net); after 45
+  days a month without payslip is NOT_RECORDED and computed with the income there is.
   Before saying savings "don't add up" with the salary, add other income. Goals: fintrack_list_savings_goals.
 - Accounts and balance history: fintrack_list_accounts, fintrack_list_account_snapshots. Net worth over time:
   fintrack_get_net_worth_evolution. Real estate and mortgages: fintrack_list_properties. Renting out a property
@@ -567,8 +568,11 @@ def create_server(client: FintrackClient) -> MCPServer:
         that date (investment cost delta), real savings = cash change + invested, the income received since the
         previous row's photo (income_payroll = net payslips, income_other = other income, income_investment = net
         dividends and interests, income_total) and estimated_spending = income_total − real_savings (approximate).
-        missing_payroll = the month has no regular payslip recorded yet (the PDF usually arrives later): its savings
-        are right, its estimated_spending is null — say "spending pending the payslip", never estimate it.
+        payroll_status: OK; PENDING = no regular payslip recorded yet and the photo is under 45 days old (the PDF
+        usually arrives later): savings are right, estimated_spending is null and provisional_spending assumes the
+        last monthly net was paid again — present it as provisional, never as the month's spending, and never add it
+        to averages; NOT_RECORDED = still no payslip after 45 days (no salary that month, e.g. unemployment, or
+        forgotten): estimated_spending is computed with the income there is — ask the user which it is.
         months_covered > 1 = photos were skipped and the row spans several months. open_month = the month still
         waiting for its photo (no figures yet). Notes (`comments`) belong to the month their photo closes.
         Includes stats (average per month, best and worst row)."""
@@ -579,7 +583,7 @@ def create_server(client: FintrackClient) -> MCPServer:
         """Savings per year over the same closed months (2026 = January–December 2026, closed by the photo of early
         January 2027; the current year only has the months closed so far, see months_count): total real savings,
         cash change, money invested, year-end balances, income (net payslips, other income, dividends and interests,
-        total_income) and total_estimated_spending. spending_incomplete = some month lacks its payslip, so its
+        total_income) and total_estimated_spending. spending_incomplete = some month's payslip is PENDING, so its
         spending is left out of the total."""
         return {"years": await call("get", "reports/annual-savings/")}
 

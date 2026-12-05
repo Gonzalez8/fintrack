@@ -169,7 +169,17 @@ type DemoIncomeFields =
   | "income_other"
   | "income_investment"
   | "income_total"
-  | "estimated_spending";
+  | "estimated_spending"
+  | "snapshot_date"
+  | "months_covered"
+  | "payroll_status"
+  | "provisional_spending";
+
+// The photo that closes a month is taken on the 1st of the next one
+function demoClosingPhoto(month: string): string {
+  const [year, mon] = month.split("-").map(Number);
+  return mon === 12 ? `${year + 1}-01-01` : `${year}-${String(mon + 1).padStart(2, "0")}-01`;
+}
 
 // Demo income: a fixed rent, payslips sized so spending stays plausible (~1,450 €/month)
 const DEMO_RENT = 390;
@@ -186,6 +196,10 @@ function withDemoIncome(m: Omit<MonthlySavingsPoint, DemoIncomeFields>): Monthly
     income_investment: "0.00",
     income_total: total.toFixed(2),
     estimated_spending: saved === null ? null : (total - saved).toFixed(2),
+    snapshot_date: demoClosingPhoto(m.month),
+    months_covered: saved === null ? null : 1,
+    payroll_status: "OK",
+    provisional_spending: null,
   };
 }
 
@@ -382,6 +396,7 @@ function demoYearIncome(year: number) {
     income_investment: sum((m) => m.income_investment),
     total_income: sum((m) => m.income_total),
     total_estimated_spending: sum((m) => m.estimated_spending),
+    spending_incomplete: false,
   };
 }
 

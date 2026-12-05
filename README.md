@@ -83,8 +83,8 @@ Track your portfolio, transactions, dividends, interests and taxes from a single
 - **Portfolio evolution** — Market value, cost basis, unrealized P&L charts. Sales are marked on the equity chart with the gain they realized, and a **Total** mode adds the gains already taken (in €), so selling a winner no longer looks like a drop
 - **Invested capital** — Money invested at each month end since the first operation, with what was put in or taken out each month (tap *Total cost* in the portfolio)
 - **Cash by account** — Dashboard card showing where the cash is, per account with its share of the total
-- **Monthly savings** — Cashflow and savings rate analysis, with the month's income (net payslips, other income, dividends and interests) and the **estimated spending** it implies (income − real savings)
-- **Annual savings** — Yearly savings aggregates and breakdown, with yearly income and estimated spending
+- **Monthly savings** — Cashflow and savings rate analysis, with the month's income (net payslips, other income, dividends and interests) and the **estimated spending** it implies (income − real savings). Each row is the month its balance photo closes (a photo on the 1st–10th closes the previous month); a month whose payslip is not recorded yet shows "payslip missing" with a provisional spending (as if the last salary had been paid) for 45 days, then the spending with the income there is, labelled "no payslip recorded" (months without salary), and the current month stays open until its photo
+- **Annual savings** — Yearly savings aggregates and breakdown, with yearly income and estimated spending (January–December, closed by the early-January photo)
 - **Savings goals** — Target-based goals with 3-scenario projections (conservative, average, optimistic)
 - **CSV exports** — Transactions, dividends, and interests
 

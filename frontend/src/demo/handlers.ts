@@ -519,7 +519,7 @@ const proxyHandlers = [
 
   http.get("/api/proxy/reports/monthly-savings/", async () => {
     await delay(200);
-    return HttpResponse.json({ months: demoMonthlySavings, stats: demoMonthlySavingsStats });
+    return HttpResponse.json({ months: demoMonthlySavings, stats: demoMonthlySavingsStats, open_month: null });
   }),
 
   http.get("/api/proxy/reports/annual-savings/", async () => {

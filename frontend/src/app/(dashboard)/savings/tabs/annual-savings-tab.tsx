@@ -224,6 +224,9 @@ export function AnnualSavingsTab() {
                       <p className="text-muted-foreground/60 mb-0.5">{t("savings.estimatedSpending")}</p>
                       <p className="tabular-nums text-amber-600 dark:text-amber-400">
                         {y.total_estimated_spending !== null ? formatMoney(y.total_estimated_spending) : "—"}
+                        {y.spending_incomplete && (
+                          <span className="ml-1 cursor-help" title={t("savings.spendingIncompleteHelp")}>*</span>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -282,6 +285,9 @@ export function AnnualSavingsTab() {
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums text-sm text-amber-600 dark:text-amber-400">
                       {y.total_estimated_spending !== null ? formatMoney(y.total_estimated_spending) : "—"}
+                        {y.spending_incomplete && (
+                          <span className="ml-1 cursor-help" title={t("savings.spendingIncompleteHelp")}>*</span>
+                        )}
                     </TableCell>
                   </TableRow>
                 ))}

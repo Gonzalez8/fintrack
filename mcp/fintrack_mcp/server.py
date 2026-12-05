@@ -47,6 +47,8 @@ Where to look:
 - Savings: fintrack_get_monthly_savings / fintrack_get_annual_savings. Real savings = change in cash + money newly
   invested (investment cost delta), so investing does not count as spending. Each month/year also carries its income
   (net payslips, other income, net dividends and interests) and estimated_spending = income − real savings.
+  Each row is the month its balance photo closes (a photo on the 1st–10th closes the previous month). A month
+  flagged missing_payroll has no spending until its payslip is recorded: say so, never fill it in.
   Before saying savings "don't add up" with the salary, add other income. Goals: fintrack_list_savings_goals.
 - Accounts and balance history: fintrack_list_accounts, fintrack_list_account_snapshots. Net worth over time:
   fintrack_get_net_worth_evolution. Real estate and mortgages: fintrack_list_properties. Renting out a property
@@ -559,18 +561,26 @@ def create_server(client: FintrackClient) -> MCPServer:
         from_month: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}$", description="First month, YYYY-MM.")] = None,
         to_month: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}$", description="Last month, YYYY-MM.")] = None,
     ) -> dict[str, Any]:
-        """Month-by-month savings: cash at the month's last snapshot and its change, money newly invested up to that
-        same snapshot date (investment cost delta) and real savings = cash change + invested. Each month also has
-        the income received since the previous month's snapshot (income_payroll = net payslips, income_other = other
-        income, income_investment = net dividends and interests, income_total) and estimated_spending =
-        income_total − real_savings (null without income or a previous month; approximate).
-        Includes stats (average, best and worst month)."""
+        """Savings per closed month. Each row's `month` is the month its balance photo CLOSES, not the photo's month:
+        a photo taken on the 1st–10th closes the previous month (the 1 Dec photo → row 2026-11), a later one its own
+        month; `snapshot_date` is that photo. A row has cash at the photo and its change, money newly invested up to
+        that date (investment cost delta), real savings = cash change + invested, the income received since the
+        previous row's photo (income_payroll = net payslips, income_other = other income, income_investment = net
+        dividends and interests, income_total) and estimated_spending = income_total − real_savings (approximate).
+        missing_payroll = the month has no regular payslip recorded yet (the PDF usually arrives later): its savings
+        are right, its estimated_spending is null — say "spending pending the payslip", never estimate it.
+        months_covered > 1 = photos were skipped and the row spans several months. open_month = the month still
+        waiting for its photo (no figures yet). Notes (`comments`) belong to the month their photo closes.
+        Includes stats (average per month, best and worst row)."""
         return await call("get", "reports/monthly-savings/", params={"from": from_month, "to": to_month})
 
     @mcp.tool(annotations=READ)
     async def fintrack_get_annual_savings() -> dict[str, Any]:
-        """Savings per year: total real savings, cash change, money invested, year-end balances, income (net
-        payslips, other income, dividends and interests, total_income) and total_estimated_spending."""
+        """Savings per year over the same closed months (2026 = January–December 2026, closed by the photo of early
+        January 2027; the current year only has the months closed so far, see months_count): total real savings,
+        cash change, money invested, year-end balances, income (net payslips, other income, dividends and interests,
+        total_income) and total_estimated_spending. spending_incomplete = some month lacks its payslip, so its
+        spending is left out of the total."""
         return {"years": await call("get", "reports/annual-savings/")}
 
     @mcp.tool(annotations=READ)

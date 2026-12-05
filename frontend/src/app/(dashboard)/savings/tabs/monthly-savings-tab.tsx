@@ -23,12 +23,7 @@ import {
 import { NoteIndicator, CommentsDrawer } from "@/components/app/comments-drawer";
 import { formatMoney } from "@/lib/utils";
 import { useTranslations } from "@/i18n/use-translations";
-import type { MonthlySavingsPoint, MonthlySavingsStats } from "@/types";
-
-interface SavingsResponse {
-  months: MonthlySavingsPoint[];
-  stats: MonthlySavingsStats | null;
-}
+import type { MonthlySavingsPoint, MonthlySavingsResponse as SavingsResponse } from "@/types";
 
 // ── Client-side stats (range-aware + trimmed mean) ──────────────────────────
 
@@ -72,7 +67,9 @@ function computeClientStats(
     avgDelta = trimmed.reduce((s, x) => s + x.delta, 0) / trimmed.length;
     isNormalized = true;
   } else if (indexed.length > 0) {
-    avgDelta = indexed.reduce((s, x) => s + x.delta, 0) / indexed.length;
+    // A row closed after a skipped photo covers several months: weigh it by them
+    const monthsCovered = indexed.reduce((s, x) => s + (x.m.months_covered ?? 1), 0);
+    avgDelta = indexed.reduce((s, x) => s + x.delta, 0) / monthsCovered;
   }
 
   const last = months[months.length - 1];
@@ -149,9 +146,35 @@ function IncomeCell({ m }: { m: MonthlySavingsPoint }) {
   );
 }
 
-function SpendingCell({ value }: { value: string | null }) {
+function SpendingCell({ value, missingPayroll = false }: { value: string | null; missingPayroll?: boolean }) {
+  const t = useTranslations();
+  if (missingPayroll) {
+    return (
+      <span className="text-[11px] font-mono text-amber-600 dark:text-amber-400" title={t("savings.missingPayrollHelp")}>
+        {t("savings.missingPayroll")}
+      </span>
+    );
+  }
   if (value === null) return <span className="text-muted-foreground">—</span>;
   return <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">{formatMoney(value)}</span>;
+}
+
+function MonthLabel({ m }: { m: MonthlySavingsPoint }) {
+  const t = useTranslations();
+  return (
+    <span className="inline-flex items-center" title={t("savings.closedByPhoto", { date: m.snapshot_date })}>
+      {fmtMonth(m.month)}
+      {(m.months_covered ?? 1) > 1 && (
+        <span
+          className="ml-1.5 rounded bg-secondary px-1 text-[10px] text-muted-foreground"
+          title={t("savings.monthsCoveredHelp")}
+        >
+          {t("savings.monthsCovered", { n: m.months_covered ?? 1 })}
+        </span>
+      )}
+      <NoteIndicator count={m.comments?.length ?? 0} />
+    </span>
+  );
 }
 
 // ── Mobile month card ───────────────────────────────────────────────────────
@@ -186,9 +209,8 @@ function MobileMonthCard({
       aria-label={hasComments ? `Ver comentarios de ${fmtMonth(m.month)}` : undefined}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="font-mono text-sm inline-flex items-center">
-          {fmtMonth(m.month)}
-          <NoteIndicator count={m.comments?.length ?? 0} />
+        <span className="font-mono text-sm">
+          <MonthLabel m={m} />
         </span>
         <span className="font-mono text-sm font-semibold tabular-nums shrink-0">
           <DeltaCell value={m.real_savings} />
@@ -208,7 +230,7 @@ function MobileMonthCard({
           <p><DeltaCell value={m.investment_cost_delta} /></p>
         </div>
       </div>
-      {parseFloat(m.income_total) > 0 && (
+      {(parseFloat(m.income_total) > 0 || m.missing_payroll) && (
         <div className="mt-1.5 grid grid-cols-3 gap-x-2 text-[11px] font-mono">
           <div>
             <p className="text-muted-foreground/60 mb-0.5">{t("savings.income")}</p>
@@ -220,7 +242,7 @@ function MobileMonthCard({
           </div>
           <div>
             <p className="text-muted-foreground/60 mb-0.5">{t("savings.estimatedSpending")}</p>
-            <p><SpendingCell value={m.estimated_spending} /></p>
+            <p><SpendingCell value={m.estimated_spending} missingPayroll={m.missing_payroll} /></p>
           </div>
         </div>
       )}
@@ -385,6 +407,10 @@ export function MonthlySavingsTab() {
 
   return (
     <div className="space-y-6">
+      <p className="text-xs text-muted-foreground">
+        {t("savings.closedMonthHelp")}
+        {data?.open_month && ` ${t("savings.openMonth", { month: fmtMonth(data.open_month) })}`}
+      </p>
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card>
@@ -620,10 +646,7 @@ export function MonthlySavingsTab() {
                                     onClick={() => handleRowClick(m.month)}
                                   >
                                     <TableCell className="font-mono text-sm pl-9">
-                                      <span className="inline-flex items-center">
-                                        {fmtMonth(m.month)}
-                                        <NoteIndicator count={m.comments?.length ?? 0} />
-                                      </span>
+                                      <MonthLabel m={m} />
                                     </TableCell>
                                     <TableCell className="text-right font-mono tabular-nums text-sm">
                                       {formatMoney(m.cash_end)}
@@ -641,7 +664,7 @@ export function MonthlySavingsTab() {
                                       <IncomeCell m={m} />
                                     </TableCell>
                                     <TableCell className="text-right text-sm">
-                                      <SpendingCell value={m.estimated_spending} />
+                                      <SpendingCell value={m.estimated_spending} missingPayroll={m.missing_payroll} />
                                     </TableCell>
                                   </TableRow>
                                 );
@@ -663,10 +686,7 @@ export function MonthlySavingsTab() {
                             onClick={() => handleRowClick(m.month)}
                           >
                             <TableCell className="font-mono text-sm">
-                              <span className="inline-flex items-center">
-                                {fmtMonth(m.month)}
-                                <NoteIndicator count={m.comments?.length ?? 0} />
-                              </span>
+                              <MonthLabel m={m} />
                             </TableCell>
                             <TableCell className="text-right font-mono tabular-nums text-sm">
                               {formatMoney(m.cash_end)}
@@ -684,7 +704,7 @@ export function MonthlySavingsTab() {
                               <IncomeCell m={m} />
                             </TableCell>
                             <TableCell className="text-right text-sm">
-                              <SpendingCell value={m.estimated_spending} />
+                              <SpendingCell value={m.estimated_spending} missingPayroll={m.missing_payroll} />
                             </TableCell>
                           </TableRow>
                         );

@@ -634,7 +634,12 @@ export interface MonthlySavingsComment {
 }
 
 export interface MonthlySavingsPoint {
+  /** Month the row closes: a balance photo on the 1st–10th closes the previous month */
   month: string;
+  /** Date of the photo that closes the month */
+  snapshot_date: string;
+  /** Months since the previous row (>1 when photos were skipped); null for the first row */
+  months_covered: number | null;
   cash_end: string;
   cash_delta: string | null;
   investment_cost_end: string;
@@ -646,7 +651,16 @@ export interface MonthlySavingsPoint {
   income_total: string;
   /** income_total − real_savings; null without income or without a previous month */
   estimated_spending: string | null;
+  /** No regular payslip recorded for the month yet (the previous one had): spending stays null */
+  missing_payroll: boolean;
   comments: MonthlySavingsComment[];
+}
+
+export interface MonthlySavingsResponse {
+  months: MonthlySavingsPoint[];
+  stats: MonthlySavingsStats | null;
+  /** Month after the last closed one, waiting for its balance photo; null if it has not started */
+  open_month: string | null;
 }
 
 export interface MonthlySavingsStats {
@@ -674,6 +688,8 @@ export interface AnnualSavingsPoint {
   income_investment: string;
   total_income: string;
   total_estimated_spending: string | null;
+  /** Some month of the year lacks its payslip, so its spending is not counted */
+  spending_incomplete: boolean;
 }
 
 // ── Savings Goals ───────────────────────────────────────────────

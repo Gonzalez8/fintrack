@@ -97,8 +97,8 @@ Replace `vX.Y.Z` with your Fintrack version (e.g. `v2.14.0`) so the MCP matches 
 | `fintrack_get_settings` | read | Base currency, cost methods, fiscal country |
 | `fintrack_list_payrolls` | read | Payslips (filters: year, month, type MONTHLY/BONUS/ATRASOS/OTHER) |
 | `fintrack_get_payroll_summary` | read | Income per year: gross, net, social security, effective IRPF, bonus and bonus % of fixed salary |
-| `fintrack_get_monthly_savings` | read | Savings per month: cash change + money invested = real savings, plus income and estimated spending |
-| `fintrack_get_annual_savings` | read | Savings, income and estimated spending per year |
+| `fintrack_get_monthly_savings` | read | Savings per closed month (the month each balance photo closes): cash change + money invested = real savings, plus income and estimated spending, flagging months whose payslip is missing |
+| `fintrack_get_annual_savings` | read | Savings, income and estimated spending per year (January–December, closed by the early-January photo) |
 | `fintrack_get_investment_flows` | read | Money invested per month, asset or asset type (e.g. "how much in the S&P 500") |
 | `fintrack_list_account_snapshots` | read | Balance history of an account |
 | `fintrack_list_savings_goals` | read | Savings goals with projections |

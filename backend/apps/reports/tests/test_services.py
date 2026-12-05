@@ -3,6 +3,7 @@ Tests for report service functions: year_summary, patrimonio_evolution,
 monthly_savings, annual_savings, savings_projection.
 """
 
+import calendar
 import datetime
 from decimal import Decimal
 
@@ -14,6 +15,7 @@ from apps.payroll.models import Employer, Payroll
 from apps.reports.models import SavingsGoal
 from apps.reports.services import (
     annual_savings,
+    closed_month,
     monthly_savings,
     patrimonio_evolution,
     savings_projection,
@@ -340,7 +342,7 @@ class TestPatrimonioEvolution:
 class TestMonthlySavings:
     def test_no_snapshots(self, user, settings_fifo):
         result = monthly_savings(user)
-        assert result == {"months": [], "stats": None}
+        assert result == {"months": [], "stats": None, "open_month": None}
 
     def test_sequential_snapshots(self, user, settings_fifo, account):
         _snap(user, account, datetime.date(2024, 1, 31), 5000)
@@ -467,12 +469,142 @@ class TestMonthlySavings:
             owner=user, date=datetime.date(2026, 11, 5), description="Rent", amount=Decimal("400")
         )
 
+        september, october = monthly_savings(user)["months"]
+        # The 01/10 photo closes September; its payslip (30/09) is before the first photo: nothing to compare it with
+        assert (september["month"], september["income_total"]) == ("2026-09", "0.00")
+        # The 02/11 photo closes October, measured 01/10 → 02/11: October's payslip; the rent of 05/11 waits
+        assert october["month"] == "2026-10"
+        assert (october["income_payroll"], october["income_other"]) == ("3000.00", "0.00")
+        assert october["estimated_spending"] == "500.00"
+
+
+def _payslip(user, employer, year, month, net="3000", payroll_type=Payroll.PayrollType.MONTHLY):
+    end = datetime.date(year, month, calendar.monthrange(year, month)[1])
+    return Payroll.objects.create(
+        owner=user,
+        employer=employer,
+        period_start=end.replace(day=1),
+        period_end=end,
+        payroll_type=payroll_type,
+        gross=Decimal(net) + 1000,
+        ss_employee=Decimal("200"),
+        irpf_withholding=Decimal("800"),
+        net=Decimal(net),
+    )
+
+
+@pytest.fixture
+def december_2026(monkeypatch):
+    monkeypatch.setattr("apps.reports.services.timezone.localdate", lambda: datetime.date(2026, 12, 5))
+
+
+@pytest.mark.django_db
+class TestClosedMonths:
+    """Each row is the month its photo closes: a photo on the 1st–10th closes the previous month."""
+
+    @pytest.mark.parametrize(
+        ("day", "expected"),
+        [
+            (datetime.date(2026, 12, 1), "2026-11"),
+            (datetime.date(2026, 12, 10), "2026-11"),
+            (datetime.date(2026, 12, 11), "2026-12"),
+            (datetime.date(2026, 12, 29), "2026-12"),
+            (datetime.date(2027, 1, 2), "2026-12"),
+        ],
+    )
+    def test_closed_month(self, day, expected):
+        assert closed_month(day) == expected
+
+    def test_photos_on_the_first_close_the_previous_month_and_flag_a_missing_payslip(
+        self, user, settings_fifo, account, december_2026
+    ):
+        employer = Employer.objects.create(owner=user, name="ACME")
+        _payslip(user, employer, 2026, 10)  # November's payslip is not recorded yet
+        _snap(user, account, datetime.date(2026, 10, 1), 10000)
+        _snap(user, account, datetime.date(2026, 11, 1), 12500)
+        _snap(user, account, datetime.date(2026, 12, 1), 15500)
+
+        result = monthly_savings(user)
+        september, october, november = result["months"]
+        assert [m["month"] for m in result["months"]] == ["2026-09", "2026-10", "2026-11"]
+        assert october["snapshot_date"] == "2026-11-01"
+        assert (october["income_payroll"], october["estimated_spending"], october["missing_payroll"]) == (
+            "3000.00",
+            "500.00",
+            False,
+        )
+        # The savings come from the photos, so they stand; the spending would be short by a whole payslip
+        assert Decimal(november["real_savings"]) == 3000
+        assert (november["missing_payroll"], november["estimated_spending"]) == (True, None)
+        # December has not been closed by any photo: no row, only open
+        assert result["open_month"] == "2026-12"
+
+        _payslip(user, employer, 2026, 11)
+        november = monthly_savings(user)["months"][-1]
+        assert (november["missing_payroll"], november["estimated_spending"]) == (False, "0.00")
+
+    def test_last_candidate_photo_closes_the_month(self, user, settings_fifo, account, december_2026):
+        _snap(user, account, datetime.date(2026, 10, 30), 1000)
+        _snap(user, account, datetime.date(2026, 11, 29), 1500)
+        _snap(user, account, datetime.date(2026, 12, 1), 1700)  # also closes November, and is later
+
         october, november = monthly_savings(user)["months"]
-        # The September payslip (30/09) is before the first snapshot: nothing to compare it with
-        assert october["income_total"] == "0.00"
-        # 02/11 snapshot measures 01/10 → 02/11: October's payslip; the rent of 05/11 waits for the next snapshot
-        assert (november["income_payroll"], november["income_other"]) == ("3000.00", "0.00")
-        assert november["estimated_spending"] == "500.00"
+        assert (october["month"], november["month"]) == ("2026-10", "2026-11")
+        assert (november["snapshot_date"], november["cash_delta"]) == ("2026-12-01", "700.00")
+
+    def test_month_end_photo_closes_its_own_month(self, user, settings_fifo, account, december_2026):
+        _snap(user, account, datetime.date(2026, 11, 2), 1000)
+        _snap(user, account, datetime.date(2026, 12, 29), 1500)
+
+        result = monthly_savings(user)
+        assert [m["month"] for m in result["months"]] == ["2026-10", "2026-12"]
+        assert result["open_month"] is None  # December is already closed and January has not started
+
+    def test_skipped_photo_covers_two_months(self, user, settings_fifo, account, december_2026):
+        employer = Employer.objects.create(owner=user, name="ACME")
+        for month in (9, 10, 11):
+            _payslip(user, employer, 2026, month)
+        _snap(user, account, datetime.date(2026, 9, 1), 1000)
+        _snap(user, account, datetime.date(2026, 10, 1), 2000)
+        _snap(user, account, datetime.date(2026, 12, 1), 6000)  # no photo on 1 November
+
+        result = monthly_savings(user)
+        _, september, november = result["months"]
+        assert (september["months_covered"], november["months_covered"]) == (1, 2)
+        # Two payslips for the two months: nothing missing
+        assert (november["income_payroll"], november["missing_payroll"]) == ("6000.00", False)
+        # 1,000 + 4,000 over three months
+        assert result["stats"]["avg_monthly_delta"] == "1666.67"
+
+    def test_extra_payslip_does_not_replace_the_monthly_one(self, user, settings_fifo, account, december_2026):
+        employer = Employer.objects.create(owner=user, name="ACME")
+        _payslip(user, employer, 2026, 10)
+        _payslip(user, employer, 2026, 11, payroll_type=Payroll.PayrollType.BONUS)
+        _snap(user, account, datetime.date(2026, 10, 1), 1000)
+        _snap(user, account, datetime.date(2026, 11, 1), 2000)
+        _snap(user, account, datetime.date(2026, 12, 1), 3000)
+
+        assert monthly_savings(user)["months"][-1]["missing_payroll"] is True
+
+    def test_without_payslips_nothing_is_missing(self, user, settings_fifo, account, december_2026):
+        _snap(user, account, datetime.date(2026, 10, 1), 1000)
+        _snap(user, account, datetime.date(2026, 11, 1), 2000)
+        assert not any(m["missing_payroll"] for m in monthly_savings(user)["months"])
+
+    def test_notes_show_in_the_month_their_photo_closes(self, user, settings_fifo, account, december_2026):
+        AccountSnapshot.objects.create(
+            owner=user, account=account, date=datetime.date(2026, 12, 1), balance=1000, note="Viaje"
+        )
+        (november,) = monthly_savings(user)["months"]
+        assert november["month"] == "2026-11"
+        assert [c["note"] for c in november["comments"]] == ["Viaje"]
+
+    def test_date_filter_keeps_the_change_from_the_previous_row(self, user, settings_fifo, account, december_2026):
+        _snap(user, account, datetime.date(2026, 10, 1), 1000)
+        _snap(user, account, datetime.date(2026, 11, 1), 1600)
+
+        (october,) = monthly_savings(user, start_date="2026-10")["months"]
+        assert october["cash_delta"] == "600.00"
 
 
 # ---------------------------------------------------------------------------
@@ -502,6 +634,21 @@ class TestAnnualSavings:
         assert len(result) == 2
         assert result[0]["year"] == 2023
         assert result[1]["year"] == 2024
+
+    def test_year_is_january_to_december_closed_in_january(self, user, settings_fifo, account):
+        employer = Employer.objects.create(owner=user, name="ACME")
+        for month in range(1, 12):  # December's payslip is missing
+            _payslip(user, employer, 2026, month)
+        for month in range(1, 13):
+            _snap(user, account, datetime.date(2026, month, 1), 1000 * month)
+        _snap(user, account, datetime.date(2027, 1, 2), 13000)
+
+        y2025, y2026 = annual_savings(user)
+        assert (y2025["year"], y2025["months_count"]) == (2025, 1)
+        assert (y2026["year"], y2026["months_count"], y2026["cash_end"]) == (2026, 12, "13000.00")
+        assert y2026["income_payroll"] == "33000.00"  # January to November
+        assert y2026["spending_incomplete"] is True
+        assert y2025["spending_incomplete"] is False
 
     def test_yoy_growth(self, user, settings_fifo, account):
         _snap(user, account, datetime.date(2023, 12, 31), 5000)

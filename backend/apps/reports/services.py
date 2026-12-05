@@ -4,7 +4,7 @@ from bisect import bisect_right
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import F, Sum
+from django.db.models import Count, F, Sum
 from django.db.models.functions import Coalesce, ExtractYear
 from django.utils import timezone
 
@@ -360,7 +360,9 @@ def _compute_savings_stats(months_data):
 
     if delta_entries:
         deltas = [d for d, _ in delta_entries]
-        avg_delta = sum(deltas) / Decimal(str(len(deltas)))
+        # A row closed after a skipped photo covers several months: weigh it by them
+        months = sum(m.get("months_covered") or 1 for _, m in delta_entries)
+        avg_delta = sum(deltas) / Decimal(months)
         best_month = max(delta_entries, key=lambda x: x[0])[1]
         worst_month = min(delta_entries, key=lambda x: x[0])[1]
     else:
@@ -380,17 +382,40 @@ def _compute_savings_stats(months_data):
 
 INCOME_KINDS = ("payroll", "other", "investment")
 
+# A photo taken on these first days of a month closes the previous month (the balance already holds its payslip)
+CLOSING_PHOTO_LAST_DAY = 10
+
+
+def closed_month(day):
+    """Month a balance photo closes: early-month photos (day ≤ CLOSING_PHOTO_LAST_DAY) the previous one, later
+    photos their own month."""
+    if day.day <= CLOSING_PHOTO_LAST_DAY:
+        year, month = (day.year, day.month - 1) if day.month > 1 else (day.year - 1, 12)
+    else:
+        year, month = day.year, day.month
+    return f"{year:04d}-{month:02d}"
+
+
+def _months_between(earlier, later):
+    """Number of months from one YYYY-MM to another."""
+    return (int(later[:4]) - int(earlier[:4])) * 12 + int(later[5:]) - int(earlier[5:])
+
 
 def _income_events(user):
     """Money received, summed per day and kind: net payslips (paid at period end), other income, net dividends and
-    interests (at period end). Sorted by date."""
+    interests (at period end), plus a ``monthly_payroll`` count of regular payslips (no amount). Sorted by date."""
+    events = [
+        (row["period_end"], "monthly_payroll", Decimal(row["count"]))
+        for row in Payroll.objects.filter(owner=user, payroll_type=Payroll.PayrollType.MONTHLY)
+        .values("period_end")
+        .annotate(count=Count("id"))
+    ]
     sources = (
         ("payroll", Payroll.objects.filter(owner=user), "period_end", "net"),
         ("other", OtherIncome.objects.filter(owner=user), "date", "amount"),
         ("investment", Dividend.objects.filter(owner=user), "date", "net"),
         ("investment", Interest.objects.filter(owner=user), "date_end", "net"),
     )
-    events = []
     for kind, queryset, date_field, amount_field in sources:
         for row in queryset.values(date_field).annotate(total=Sum(amount_field)):
             events.append((row[date_field], kind, row["total"] or Decimal("0")))
@@ -399,14 +424,14 @@ def _income_events(user):
 
 def _income_by_snapshot_period(events, month_end_dates):
     """Income of each savings month: what was received between the previous month's last snapshot (excluded) and
-    this month's last snapshot (included) — the same span the cash change measures. Snapshots taken on the 1st of
-    a month therefore collect the previous month's payslip, as the balance they record already includes it."""
+    this month's last snapshot (included) — the same span the cash change measures. A snapshot taken on the 1st
+    closes the previous month and collects its payslip, as the balance it records already includes it."""
     periods: dict[str, dict[str, Decimal]] = {}
     idx = 0
     prev_end = None
     for month in sorted(month_end_dates):
         end = month_end_dates[month]
-        totals = dict.fromkeys(INCOME_KINDS, Decimal("0"))
+        totals = dict.fromkeys((*INCOME_KINDS, "monthly_payroll"), Decimal("0"))
         while idx < len(events) and events[idx][0] <= end:
             day, kind, amount = events[idx]
             if prev_end is not None and day > prev_end:
@@ -417,10 +442,11 @@ def _income_by_snapshot_period(events, month_end_dates):
     return periods
 
 
-def _income_fields(income, real_savings):
-    """Income of a month and the spending it implies: what came in minus what was saved."""
-    total = sum(income.values(), Decimal("0"))
-    spending = total - real_savings if real_savings is not None and total > 0 else None
+def _income_fields(income, real_savings, missing_payroll=False):
+    """Income of a month and the spending it implies: what came in minus what was saved. Without the month's
+    payslip the spending would be short by its whole net, so it stays empty."""
+    total = sum((income[kind] for kind in INCOME_KINDS), Decimal("0"))
+    spending = total - real_savings if real_savings is not None and total > 0 and not missing_payroll else None
     cents = Decimal("0.01")
     return {
         "income_payroll": str(income["payroll"].quantize(cents)),
@@ -432,6 +458,12 @@ def _income_fields(income, real_savings):
 
 
 def monthly_savings(user, start_date=None, end_date=None):
+    """Savings per closed month. Each row is the month its last balance photo closes (``closed_month``: a photo on
+    the 1st–10th closes the previous month), measured at that photo: cash, money invested up to it and the income
+    received since the previous row's photo. ``months_covered`` > 1 when photos were skipped; ``missing_payroll``
+    when the month has no regular payslip yet while the previous one had (its spending stays empty).
+    ``open_month`` is the month after the last closed one, still waiting for its photo (null if it has not
+    started yet)."""
     from apps.assets.models import AccountSnapshot
 
     account_balances = {}
@@ -439,13 +471,13 @@ def monthly_savings(user, start_date=None, end_date=None):
     month_end_dates = {}
 
     for snap in AccountSnapshot.objects.filter(owner=user).order_by("date").values("account_id", "date", "balance"):
-        month_key = snap["date"].strftime("%Y-%m")
+        month_key = closed_month(snap["date"])
         account_balances[snap["account_id"]] = snap["balance"]
         monthly_cash[month_key] = sum(account_balances.values(), Decimal("0"))
         month_end_dates[month_key] = snap["date"]
 
     if not monthly_cash:
-        return {"months": [], "stats": None}
+        return {"months": [], "stats": None, "open_month": None}
 
     monthly_comments: dict = {}
     for snap in (
@@ -454,10 +486,7 @@ def monthly_savings(user, start_date=None, end_date=None):
         .order_by("date")
         .values("date", "note", "account__name")
     ):
-        month_key = snap["date"].strftime("%Y-%m")
-        if month_key not in monthly_comments:
-            monthly_comments[month_key] = []
-        monthly_comments[month_key].append(
+        monthly_comments.setdefault(closed_month(snap["date"]), []).append(
             {
                 "account_name": snap["account__name"],
                 "date": snap["date"].isoformat(),
@@ -476,51 +505,62 @@ def monthly_savings(user, start_date=None, end_date=None):
     last_inv_cost = Decimal("0")
 
     months_data = []
+    prev_month = None
     prev_cash = None
     prev_inv_cost = None
+    prev_had_payroll = False
 
-    cash_months = sorted(monthly_cash.keys())
-    if start_date:
-        cash_months = [m for m in cash_months if m >= start_date]
-    if end_date:
-        cash_months = [m for m in cash_months if m <= end_date]
-
-    for month in cash_months:
+    for month in sorted(monthly_cash):
         while tx_idx < len(cost_timeline) and cost_timeline[tx_idx][0] <= month_end_dates[month]:
             last_inv_cost = cost_timeline[tx_idx][1]
             tx_idx += 1
 
         cash_end = monthly_cash[month]
         inv_cost_end = last_inv_cost
+        income = income_by_month[month]
+        months_covered = _months_between(prev_month, month) if prev_month is not None else None
+        payslips = income["monthly_payroll"]
+        missing_payroll = prev_had_payroll and payslips < (months_covered or 1)
 
         cash_delta = (cash_end - prev_cash) if prev_cash is not None else None
         inv_cost_delta = (inv_cost_end - prev_inv_cost) if prev_inv_cost is not None else None
         real_savings = (cash_delta + inv_cost_delta) if cash_delta is not None and inv_cost_delta is not None else None
 
-        months_data.append(
-            {
-                "month": month,
-                "cash_end": str(cash_end),
-                "cash_delta": str(cash_delta) if cash_delta is not None else None,
-                "investment_cost_end": str(inv_cost_end),
-                "investment_cost_delta": str(inv_cost_delta) if inv_cost_delta is not None else None,
-                "real_savings": str(real_savings) if real_savings is not None else None,
-                **_income_fields(income_by_month[month], real_savings),
-                "comments": monthly_comments.get(month, []),
-            }
-        )
+        if (not start_date or month >= start_date) and (not end_date or month <= end_date):
+            months_data.append(
+                {
+                    "month": month,
+                    "snapshot_date": month_end_dates[month].isoformat(),
+                    "months_covered": months_covered,
+                    "cash_end": str(cash_end),
+                    "cash_delta": str(cash_delta) if cash_delta is not None else None,
+                    "investment_cost_end": str(inv_cost_end),
+                    "investment_cost_delta": str(inv_cost_delta) if inv_cost_delta is not None else None,
+                    "real_savings": str(real_savings) if real_savings is not None else None,
+                    **_income_fields(income, real_savings, missing_payroll),
+                    "missing_payroll": missing_payroll,
+                    "comments": monthly_comments.get(month, []),
+                }
+            )
 
+        prev_month = month
         prev_cash = cash_end
         prev_inv_cost = inv_cost_end
+        prev_had_payroll = payslips > 0 or missing_payroll
 
-    return {"months": months_data, "stats": _compute_savings_stats(months_data)}
+    last_year, last_mon = int(prev_month[:4]), int(prev_month[5:])
+    next_month = f"{last_year + 1:04d}-01" if last_mon == 12 else f"{last_year:04d}-{last_mon + 1:02d}"
+    open_month = next_month if next_month <= timezone.localdate().strftime("%Y-%m") else None
+
+    return {"months": months_data, "stats": _compute_savings_stats(months_data), "open_month": open_month}
 
 
 # ── Annual Savings ────────────────────────────────────────────────
 
 
 def annual_savings(user):
-    """Aggregate monthly savings + patrimonio evolution by year."""
+    """Aggregate the closed months of ``monthly_savings`` by year (2026 = January to December 2026, closed by the
+    photo of early January 2027) + patrimonio evolution. ``spending_incomplete`` when a month lacks its payslip."""
     savings_result = monthly_savings(user)
     months_data = savings_result["months"]
     patrimonio_data = patrimonio_evolution(user)
@@ -543,7 +583,8 @@ def annual_savings(user):
                 "cash_end": Decimal("0"),
                 "investment_cost_end": Decimal("0"),
                 "months_count": 0,
-                "_last_month": m["month"],
+                "_last_photo_month": m["snapshot_date"][:7],
+                "spending_incomplete": False,
                 **{f"income_{kind}": Decimal("0") for kind in INCOME_KINDS},
                 "total_income": Decimal("0"),
                 "total_estimated_spending": None,
@@ -564,12 +605,13 @@ def annual_savings(user):
             entry["total_investment_cost_delta"] += Decimal(m["investment_cost_delta"])
         entry["cash_end"] = Decimal(m["cash_end"])
         entry["investment_cost_end"] = Decimal(m["investment_cost_end"])
-        entry["months_count"] += 1
-        entry["_last_month"] = m["month"]
+        entry["months_count"] += m["months_covered"] or 1
+        entry["_last_photo_month"] = m["snapshot_date"][:7]
+        entry["spending_incomplete"] = entry["spending_incomplete"] or m["missing_payroll"]
 
-    # Attach patrimony from patrimonio_evolution (year-end value)
+    # Attach patrimony from patrimonio_evolution at the photo that closes the year (early January of the next one)
     for _year, entry in years.items():
-        p = patrimonio_by_month.get(entry["_last_month"])
+        p = patrimonio_by_month.get(entry["_last_photo_month"])
         if p:
             entry["patrimony"] = Decimal(p["cash"]) + Decimal(p["investments"])
         else:
@@ -610,6 +652,7 @@ def annual_savings(user):
                     if entry["total_estimated_spending"] is not None
                     else None
                 ),
+                "spending_incomplete": entry["spending_incomplete"],
             }
         )
 

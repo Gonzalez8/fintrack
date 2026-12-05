@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.32.0] - 2026-12-05
+
+### Added
+
+- **AI assistant: fix records in two steps.** New tools edit one operation, dividend, interest, other income, balance snapshot, payslip or rental cost at a time (only the fields given; `""` clears a field). Without `apply` they return every change as current → new and save nothing; with `apply=true`, after the user confirms, they save it and return the record before and after. Net amounts are never recalculated, only flagged when they no longer add up. Nothing can be deleted from the assistant. (#156)
+- **Effect of editing an operation.** Before saving, the assistant shows how the asset's position changes — quantity, cost, average cost and realized P&L with the portfolio and fiscal methods, the sales whose result changes and sales that would exceed the shares held — without saving anything or touching caches (`POST /api/transactions/{id}/preview-update/`). (#156)
+- **Balance snapshot edits.** Editing a snapshot keeps the account's balance equal to its latest snapshot (also for the old account when it moves) and the assistant reports which monthly-savings months change and by how much. (#156)
+- **Change history.** Every edit and deletion of those records, from the app or an API token (with its name), is kept with its before/after values (a deletion keeps the whole record). Queried from the assistant (`fintrack_list_changes`, `GET /api/change-history/`); included in backups; deleted after 5 years by default (`CHANGE_HISTORY_RETENTION_DAYS`, `0` keeps it; daily task and `manage.py purge_change_history`). (#156)
+
+### Security
+
+- **API tokens can no longer delete payslips** through `POST /api/payrolls/bulk-delete/`; tokens are refused on delete actions as well as on `DELETE`. (#156)
+
+### Migration notes
+
+- `core.0003_changerecord`: new table, additive. Optional environment variable `CHANGE_HISTORY_RETENTION_DAYS` (default 1825).
+- Update the MCP command to `v2.32.0` and re-upload the advisor skill (`fintrack-advisor.zip`). Editing needs a WRITE token.
+
 ## [2.31.0] - 2026-12-05
 
 ### Changed

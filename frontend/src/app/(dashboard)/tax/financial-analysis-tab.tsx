@@ -16,6 +16,7 @@ import {
 import { DataTable, type Column } from "@/components/app/data-table";
 import { MoneyCell } from "@/components/app/money-cell";
 import { formatMoney, formatPct } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import { useTranslations } from "@/i18n/use-translations";
 import type {
   YearSummary,
@@ -91,6 +92,7 @@ function aggregatePayrolls(payrolls: Payroll[]): PayrollAggregates {
 }
 
 export function FinancialAnalysisTab({ year }: Props) {
+  const formatQty = useFormatQty();
   const t = useTranslations();
 
   const { data: years } = useQuery({
@@ -461,7 +463,7 @@ export function FinancialAnalysisTab({ year }: Props) {
                           )}
                         </TableCell>
                         <TableCell className="text-right font-mono tabular-nums">
-                          {parseFloat(s.quantity).toFixed(4)}
+                          {formatQty(s.quantity)}
                         </TableCell>
                         <TableCell className="text-right">
                           {formatMoney(s.cost_basis)}
@@ -483,7 +485,7 @@ export function FinancialAnalysisTab({ year }: Props) {
                   <TableRow className="font-semibold">
                     <TableCell>{t("fiscal.total")}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
-                      {salesTotals.qty.toFixed(4)}
+                      {formatQty(salesTotals.qty)}
                     </TableCell>
                     <TableCell className="text-right">
                       {fmtMoney(salesTotals.cost)}

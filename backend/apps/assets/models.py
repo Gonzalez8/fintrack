@@ -1,4 +1,5 @@
 from django.conf import settings as django_settings
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -161,7 +162,11 @@ class Settings(models.Model):
     fiscal_cost_method = models.CharField(max_length=10, choices=CostBasisMethod.choices, default=CostBasisMethod.FIFO)
     gift_cost_mode = models.CharField(max_length=10, choices=GiftCostMode.choices, default=GiftCostMode.ZERO)
     rounding_money = models.PositiveSmallIntegerField(default=2)
-    rounding_qty = models.PositiveSmallIntegerField(default=6)
+    rounding_qty = models.PositiveSmallIntegerField(
+        default=8,
+        validators=[MaxValueValidator(8)],
+        help_text="Maximum decimals the web shows for quantities. Display only: never rounds stored or computed values.",
+    )
     price_update_interval = models.PositiveIntegerField(
         default=0,
         help_text="Auto-update interval in minutes. 0 = disabled (manual only).",

@@ -93,7 +93,6 @@ def _prices(user, asset_ids, first):
 def _plan(user, today):
     settings = Settings.load(user)
     money_exp = Decimal(10) ** -settings.rounding_money
-    qty_exp = Decimal(10) ** -settings.rounding_qty
     timeline = holdings_timeline(user, settings.cost_basis_method)
     last_day = today - datetime.timedelta(days=1)  # today is photographed by the regular task
     if not timeline or timeline[0][0] > last_day:
@@ -128,7 +127,7 @@ def _plan(user, today):
         value = cost = Decimal("0")
         for aid, (qty, asset_cost) in held.items():
             price = prices[aid].on(day, qty, asset_cost)
-            value += (qty.quantize(qty_exp, rounding=ROUND_HALF_UP) * price).quantize(money_exp, rounding=ROUND_HALF_UP)
+            value += (qty * price).quantize(money_exp, rounding=ROUND_HALF_UP)
             cost += asset_cost.quantize(money_exp, rounding=ROUND_HALF_UP)
         rows.append((day, value, cost))
     return settings, rows, prices

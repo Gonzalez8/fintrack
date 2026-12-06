@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db import transaction as db_transaction
 
 from apps.assets.models import Settings
-from apps.portfolio.services import _process_transactions
+from apps.portfolio.services import QTY_Q, _process_transactions
 
 
 class _Rollback(Exception):
@@ -23,7 +23,7 @@ def _asset_state(lots, realized_sales, asset, money_exp):
     sales = [s for s in realized_sales if s["asset_name"] == asset.name and s["asset_ticker"] == asset.ticker]
     realized = sum((Decimal(s["realized_pnl"]) for s in sales), Decimal("0"))
     return {
-        "quantity": format(quantity.normalize(), "f") if quantity else "0",
+        "quantity": format(quantity.quantize(QTY_Q).normalize(), "f") if quantity else "0",
         "cost": str(cost.quantize(money_exp, rounding=ROUND_HALF_UP)),
         "average_cost": str((cost / quantity).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP))
         if quantity
@@ -84,7 +84,7 @@ def _compare(before, after, assets):
                     and not (old and Decimal(old["oversell_quantity"]) > 0)
                 ):
                     warnings.append(
-                        f"{asset.name}: the sale of {new['date']} would sell {new['oversell_quantity']} shares more "
+                        f"{asset.name}: the sale of {new['date']} would sell {format(Decimal(new['oversell_quantity']).normalize(), 'f')} shares more "
                         f"than were held ({before[label]['method']})."
                     )
             entry["methods"][label] = {

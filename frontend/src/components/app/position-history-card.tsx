@@ -12,7 +12,8 @@ import { MoneyCell } from "@/components/app/money-cell";
 import { useTranslations } from "@/i18n/use-translations";
 import { TRANSACTION_TYPE_KEYS, TX_TYPE_BADGE_COLORS } from "@/lib/constants";
 import { formatSplitDate, formatSplitRatio } from "@/lib/splits";
-import { cn, formatQty } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import type { Asset, PositionHistory, PositionHistoryEvent } from "@/types";
 
 export const POSITION_HISTORY_ANCHOR = "position-history";
@@ -22,6 +23,7 @@ export const POSITION_HISTORY_ANCHOR = "position-history";
  * each step, so the current quantity can be reconciled with the broker.
  */
 export function PositionHistoryCard({ asset }: { asset: Asset }) {
+  const formatQty = useFormatQty();
   const assetId = asset.id;
   const t = useTranslations();
   const ref = useRef<HTMLDivElement>(null);

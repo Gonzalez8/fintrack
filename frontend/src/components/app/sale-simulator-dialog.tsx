@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { useTranslations } from "@/i18n/use-translations";
-import { cn, formatDate, formatMoney, formatQty, moneyColor } from "@/lib/utils";
+import { cn, formatDate, formatMoney, moneyColor, plainQty } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import type { SaleSimulation } from "@/types";
 
 /** Waits until the user stops typing before asking the backend again. */
@@ -44,8 +45,9 @@ export function SaleSimulatorDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const formatQty = useFormatQty();
   const t = useTranslations();
-  const [quantity, setQuantity] = useState(String(asset.held));
+  const [quantity, setQuantity] = useState(plainQty(asset.held));
   const [price, setPrice] = useState(asset.currentPrice ? String(parseFloat(asset.currentPrice)) : "");
   const [commission, setCommission] = useState("0");
   const params = useDebounced({ quantity, price, commission });
@@ -97,7 +99,7 @@ export function SaleSimulatorDialog({
                 max={asset.held}
                 step={asset.held / 100}
                 value={[Math.min(parseFloat(quantity) || 0, asset.held)]}
-                onValueChange={(v) => setQuantity(String(+(Array.isArray(v) ? v[0] : v).toFixed(6)))}
+                onValueChange={(v) => setQuantity(plainQty(Array.isArray(v) ? v[0] : v))}
               />
               <Input
                 id="sale-qty"

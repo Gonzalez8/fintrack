@@ -696,6 +696,7 @@
   "settings.marketPrice": "Market price",
   "settings.moneyDecimals": "Money decimals",
   "settings.quantityDecimals": "Quantity decimals",
+  "settings.quantityDecimalsHelp": "How many decimals quantities show (max 8). Display only: the exact quantity is stored and used in every calculation.",
   "settings.taxCountry": "Fiscal residence",
   "settings.taxCountryHelp": "Your country of fiscal residence. The tax-return assistant (Modo Renta) is only available for Spain for now; entries marked with ✓ have an adapter.",
   "settings.priceUpdateFreq": "Update prices every",

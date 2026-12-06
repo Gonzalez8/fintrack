@@ -63,7 +63,7 @@ class TestPreviewUpdate:
         assert portfolio["affected_sales"] == [
             {
                 "date": "2026-06-01",
-                "quantity": "4.000000",
+                "quantity": "4.00000000",
                 "realized_pnl_before": "200.00",
                 "realized_pnl_after": "160.00",
             }
@@ -90,7 +90,7 @@ class TestPreviewUpdate:
         _tx(user, asset, account, "SELL", datetime.date(2026, 6, 1), "8", "150")
         res = client.post(f"/api/transactions/{buy.id}/preview-update/", {"quantity": "5"}, format="json")
         assert res.json()["warnings"] == [
-            "Apple: the sale of 2026-06-01 would sell 3.000000 shares more than were held (FIFO)."
+            "Apple: the sale of 2026-06-01 would sell 3 shares more than were held (FIFO)."
         ]
 
     def test_changing_the_asset_shows_both(self, client, user, asset, account):

@@ -5,6 +5,22 @@ from decimal import ROUND_HALF_UP, Decimal
 from apps.assets.models import Account, Settings
 from apps.transactions.models import StockSplit, Transaction
 
+# Precision of stored quantities (Transaction.quantity has 8 decimals). Quantities are
+# computed exactly and only formatted to this precision in responses; the user's
+# ``rounding_qty`` setting is display-only and is applied by the web, never here.
+QTY_Q = Decimal("0.00000001")
+
+
+def qty_str(qty: Decimal) -> str:
+    """Quantity as a plain string with 8 decimals ("0.00000001", never str()'s "1E-8")."""
+    return format(qty.quantize(QTY_Q, rounding=ROUND_HALF_UP), "f")
+
+
+def is_dust(qty: Decimal) -> bool:
+    """Less than half the smallest storable quantity: what non-integer splits leave behind, not a holding."""
+    return qty.quantize(QTY_Q, rounding=ROUND_HALF_UP) <= 0
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -65,9 +81,6 @@ def position_history(user, asset):
     does with oversells. PENDING splits are listed for context but only APPLIED
     ones change the quantity; DISMISSED ones are left out.
     """
-    settings = Settings.load(user)
-    qty_exp = Decimal(10) ** -settings.rounding_qty
-
     transactions = (
         Transaction.objects.filter(owner=user, asset=asset).select_related("account").order_by("date", "created_at")
     )
@@ -93,7 +106,7 @@ def position_history(user, asset):
                     "status": sp.status,
                     "ratio_from": str(sp.ratio_from),
                     "ratio_to": str(sp.ratio_to),
-                    "quantity_after": str(qty.quantize(qty_exp, rounding=ROUND_HALF_UP)),
+                    "quantity_after": qty_str(qty),
                 }
             )
             continue
@@ -107,13 +120,13 @@ def position_history(user, asset):
                 "id": str(tx.id),
                 "date": tx.date.isoformat(),
                 "account_name": tx.account.name,
-                "quantity": str(tx.quantity),
+                "quantity": qty_str(tx.quantity),
                 "price": str(tx.price) if tx.price is not None else None,
-                "quantity_after": str(qty.quantize(qty_exp, rounding=ROUND_HALF_UP)),
+                "quantity_after": qty_str(qty),
             }
         )
 
-    return {"quantity": str(qty.quantize(qty_exp, rounding=ROUND_HALF_UP)), "events": events}
+    return {"quantity": qty_str(qty), "events": events}
 
 
 def compute_investment_cost_by_month(user):
@@ -155,11 +168,15 @@ def holdings_timeline(user, method):
 
     def held():
         if use_wac:
-            return {aid: (st["total_qty"], st["total_cost"]) for aid, st in wac_state.items() if st["total_qty"] > 0}
+            return {
+                aid: (st["total_qty"], st["total_cost"])
+                for aid, st in wac_state.items()
+                if st["total_qty"] > 0 and not is_dust(st["total_qty"])
+            }
         out = {}
         for aid, asset_lots in lots.items():
             qty = sum((lot["qty"] for lot in asset_lots), Decimal("0"))
-            if qty > 0:
+            if qty > 0 and not is_dust(qty):
                 out[aid] = (qty, sum((lot["qty"] * lot["ppu"] for lot in asset_lots), Decimal("0")))
         return out
 
@@ -285,12 +302,12 @@ def _process_lot_based(user, lifo=False):
                     "date": tx.date.isoformat(),
                     "asset_name": tx.asset.name,
                     "asset_ticker": tx.asset.ticker,
-                    "quantity": str(tx.quantity),
+                    "quantity": qty_str(tx.quantity),
                     "sell_price": str(sell_price.quantize(money_exp, rounding=ROUND_HALF_UP)),
                     "cost_basis": str(total_cost_basis),
                     "proceeds": str(sell_total),
                     "realized_pnl": str(pnl),
-                    "oversell_quantity": str(remaining),
+                    "oversell_quantity": qty_str(remaining),
                     "recorded_at": tx.created_at.isoformat(),
                 }
             )
@@ -362,12 +379,12 @@ def _process_wac(user):
                     "date": tx.date.isoformat(),
                     "asset_name": tx.asset.name,
                     "asset_ticker": tx.asset.ticker,
-                    "quantity": str(tx.quantity),
+                    "quantity": qty_str(tx.quantity),
                     "sell_price": str(sell_price.quantize(money_exp, rounding=ROUND_HALF_UP)),
                     "cost_basis": str(cost_basis),
                     "proceeds": str(sell_total),
                     "realized_pnl": str(pnl),
-                    "oversell_quantity": str(oversell_qty),
+                    "oversell_quantity": qty_str(oversell_qty),
                     "recorded_at": tx.created_at.isoformat(),
                 }
             )
@@ -423,7 +440,7 @@ def calculate_realized_pnl_fiscal(user):
     }
 
 
-def _build_portfolio(lots, asset_map, money_exp, qty_exp, user):
+def _build_portfolio(lots, asset_map, money_exp, user):
     positions = []
     total_market_value = Decimal("0")
 
@@ -435,7 +452,7 @@ def _build_portfolio(lots, asset_map, money_exp, qty_exp, user):
         qty = sum((lot["qty"] for lot in asset_lots), Decimal("0"))
         cost_total = sum((lot["qty"] * lot["price_per_unit"] for lot in asset_lots), Decimal("0"))
 
-        if qty.quantize(qty_exp, rounding=ROUND_HALF_UP) <= 0:
+        if is_dust(qty):
             continue
         asset = asset_map[aid]
         if not asset.current_price:
@@ -447,11 +464,10 @@ def _build_portfolio(lots, asset_map, money_exp, qty_exp, user):
                 acct_qty[lot["account_id"]] = acct_qty.get(lot["account_id"], Decimal("0")) + lot["qty"]
         primary_account_id = max(acct_qty, key=acct_qty.get) if acct_qty else None
 
-        quantity = qty.quantize(qty_exp, rounding=ROUND_HALF_UP)
         cost_total_r = cost_total.quantize(money_exp, rounding=ROUND_HALF_UP)
         avg_cost = (cost_total / qty).quantize(money_exp, rounding=ROUND_HALF_UP)
         current_price = asset.current_price or Decimal("0")
-        market_value = (quantity * current_price).quantize(money_exp, rounding=ROUND_HALF_UP)
+        market_value = (qty * current_price).quantize(money_exp, rounding=ROUND_HALF_UP)
         unrealized_pnl = (market_value - cost_total_r).quantize(money_exp, rounding=ROUND_HALF_UP)
         unrealized_pnl_pct = (
             (unrealized_pnl / cost_total_r * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -468,7 +484,7 @@ def _build_portfolio(lots, asset_map, money_exp, qty_exp, user):
                 "asset_type": asset.type,
                 "currency": asset.currency,
                 "account_id": str(primary_account_id) if primary_account_id else None,
-                "quantity": str(quantity),
+                "quantity": qty_str(qty),
                 "avg_cost": str(avg_cost),
                 "cost_basis": str(cost_total_r),
                 "current_price": str(current_price),
@@ -539,16 +555,13 @@ def _build_portfolio(lots, asset_map, money_exp, qty_exp, user):
 def calculate_portfolio(user):
     lots, _, asset_map, settings = _process_transactions(user)
     money_exp = Decimal(10) ** -settings.rounding_money
-    qty_exp = Decimal(10) ** -settings.rounding_qty
-    return _build_portfolio(lots, asset_map, money_exp, qty_exp, user)
+    return _build_portfolio(lots, asset_map, money_exp, user)
 
 
 def calculate_portfolio_full(user):
     lots, realized_sales, asset_map, settings = _process_transactions(user)
     money_exp = Decimal(10) ** -settings.rounding_money
-    qty_exp = Decimal(10) ** -settings.rounding_qty
-
-    data = _build_portfolio(lots, asset_map, money_exp, qty_exp, user)
+    data = _build_portfolio(lots, asset_map, money_exp, user)
 
     total_realized = sum((Decimal(s["realized_pnl"]) for s in realized_sales), Decimal("0"))
     data["totals"]["total_realized_pnl"] = str(total_realized.quantize(money_exp, rounding=ROUND_HALF_UP))

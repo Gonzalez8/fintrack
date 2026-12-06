@@ -58,7 +58,7 @@ class TransactionSerializer(_OwnershipValidationMixin, serializers.ModelSerializ
         for split_date, split_factor in factors.get(obj.asset_id, ()):
             if split_date > obj.date:
                 factor *= split_factor
-        return str(factor.normalize())
+        return format(factor.normalize(), "f")  # "10", never "1E+1"
 
     def validate_asset(self, value):
         return self._validate_owned_fk(value, "asset")

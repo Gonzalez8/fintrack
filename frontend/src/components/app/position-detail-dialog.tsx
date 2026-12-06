@@ -12,6 +12,7 @@ import { SaleSimulatorDialog } from "@/components/app/sale-simulator-dialog";
 import { useTranslations } from "@/i18n/use-translations";
 import { describeSplit } from "@/lib/splits";
 import { formatDate, formatMoney, formatPct, moneyColor } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import type { Position } from "@/types";
 
 const PriceChart = dynamic(
@@ -24,6 +25,7 @@ const PriceChart = dynamic(
  * tooltip), the position's figures, a link to the asset page and the price chart.
  */
 export function PositionDetailDialog({ position, onClose }: { position: Position | null; onClose: () => void }) {
+  const formatQty = useFormatQty();
   const t = useTranslations();
   const { data: returns } = useReturns();
   const annual = position ? returns?.assets.find((a) => a.asset_id === position.asset_id) : undefined;
@@ -107,7 +109,7 @@ export function PositionDetailDialog({ position, onClose }: { position: Position
               {showHint && annual?.xirr_pct != null && <p className="text-xs text-muted-foreground">{hint}</p>}
               <dl className="grid grid-cols-3 gap-x-3 gap-y-1">
                 {[
-                  [t("portfolio.quantity"), parseFloat(position.quantity).toFixed(4)],
+                  [t("portfolio.quantity"), formatQty(position.quantity)],
                   [t("portfolio.avgCost"), formatMoney(position.avg_cost, position.currency)],
                   [t("portfolio.weight"), `${parseFloat(position.weight).toFixed(1)}%`],
                   [t("portfolio.cost"), formatMoney(position.cost_basis, position.currency)],

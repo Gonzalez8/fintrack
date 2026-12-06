@@ -204,6 +204,36 @@ async def test_create_transaction_sends_resolved_ids_and_decimals(api):
     assert body["quantity"] == "0.0597" and body["price"] is None and body["type"] == "GIFT"
 
 
+async def test_create_transaction_keeps_eight_decimals(api):
+    route = api.post("/transactions/").mock(return_value=httpx.Response(201, json={"id": "t1"}))
+    for qty in ("0.0124615", "0.00000001"):
+        args = {"type": "BUY", "asset": "APC.F", "account": "Trade", "date": "2026-12-01", "quantity": qty}
+        await call("fintrack_create_transaction", args)
+        assert json.loads(route.calls.last.request.content)["quantity"] == qty
+
+
+async def test_nine_decimals_are_refused_before_calling_the_api(api):
+    route = api.post("/transactions/").mock(return_value=httpx.Response(201, json={"id": "t1"}))
+    args = {"type": "BUY", "asset": "APC.F", "account": "Trade", "date": "2026-12-01", "quantity": "0.000000001"}
+    message = error_text(await call("fintrack_create_transaction", args))
+    assert "more than 8 decimals" in message
+    assert not route.called
+
+
+async def test_trailing_zeros_are_not_decimals(api):
+    route = api.post("/transactions/").mock(return_value=httpx.Response(201, json={"id": "t1"}))
+    args = {"type": "BUY", "asset": "APC.F", "account": "Trade", "date": "2026-12-01", "quantity": "0.50000000000"}
+    await call("fintrack_create_transaction", args)
+    assert json.loads(route.calls.last.request.content)["quantity"] == "0.5"
+
+
+async def test_quantity_description_mentions_eight_decimals():
+    async with Client(create_server(FintrackClient(BASE, "ft_test"))) as client:
+        tools = {t.name: t for t in (await client.list_tools()).tools}
+    for name in ("fintrack_create_transaction", "fintrack_update_transaction", "fintrack_simulate_sale"):
+        assert "8 decimals" in tools[name].input_schema["properties"]["quantity"]["description"]
+
+
 async def test_create_dividend_computes_net(api):
     route = api.post("/dividends/").mock(return_value=httpx.Response(201, json={"id": "d1"}))
     await call("fintrack_create_dividend", {"asset": "APC.F", "date": "2026-11-16", "gross": "0.31", "tax": "0.05"})
@@ -816,6 +846,14 @@ async def test_required_amount_cannot_be_cleared(api):
     assert "cannot be empty" in error_text(
         await call("fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "gross": ""})
     )
+
+
+async def test_edit_shares_keeps_eight_decimals_and_refuses_nine(api):
+    api.get(f"/dividends/{DIVIDEND_ID}/").mock(return_value=httpx.Response(200, json=DIVIDEND))
+    data = payload(await call("fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "shares": "0.012461500"}))
+    assert data["changes"]["shares"]["new"] == "0.0124615"
+    message = error_text(await call("fintrack_update_dividend", {"dividend_id": DIVIDEND_ID, "shares": "0.000000001"}))
+    assert "more than 8 decimals" in message
 
 
 async def test_interest_empty_tax_means_not_reported(api):

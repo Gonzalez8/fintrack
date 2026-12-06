@@ -5,7 +5,7 @@ export const demoSettings: Settings = {
   cost_basis_method: "FIFO",
   gift_cost_mode: "ZERO",
   rounding_money: 2,
-  rounding_qty: 4,
+  rounding_qty: 8,
   price_update_interval: 60,
   default_price_source: "YAHOO",
   snapshot_frequency: 60,

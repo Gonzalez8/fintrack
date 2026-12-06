@@ -17,9 +17,9 @@ class Transaction(UserOwnedModel):
     asset = models.ForeignKey("assets.Asset", on_delete=models.PROTECT, related_name="transactions")
     account = models.ForeignKey("assets.Account", on_delete=models.PROTECT, related_name="transactions")
     quantity = models.DecimalField(
-        max_digits=20,
-        decimal_places=6,
-        validators=[MinValueValidator(Decimal("0.000001"))],
+        max_digits=22,
+        decimal_places=8,
+        validators=[MinValueValidator(Decimal("0.00000001"))],
     )
     price = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     commission = models.DecimalField(max_digits=20, decimal_places=2, default=0)
@@ -43,7 +43,7 @@ class Transaction(UserOwnedModel):
 class Dividend(UserOwnedModel):
     date = models.DateField()
     asset = models.ForeignKey("assets.Asset", on_delete=models.PROTECT, related_name="dividends")
-    shares = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
+    shares = models.DecimalField(max_digits=22, decimal_places=8, null=True, blank=True)
     gross = models.DecimalField(max_digits=20, decimal_places=2)
     tax = models.DecimalField(
         max_digits=20,
@@ -184,15 +184,15 @@ class StockSplit(UserOwnedModel):
     date = models.DateField()
     asset = models.ForeignKey("assets.Asset", on_delete=models.CASCADE, related_name="splits")
     ratio_from = models.DecimalField(
-        max_digits=12,
-        decimal_places=6,
-        validators=[MinValueValidator(Decimal("0.000001"))],
+        max_digits=14,
+        decimal_places=8,
+        validators=[MinValueValidator(Decimal("0.00000001"))],
         help_text="Shares before the split (1 in a 4:1 split).",
     )
     ratio_to = models.DecimalField(
-        max_digits=12,
-        decimal_places=6,
-        validators=[MinValueValidator(Decimal("0.000001"))],
+        max_digits=14,
+        decimal_places=8,
+        validators=[MinValueValidator(Decimal("0.00000001"))],
         help_text="Shares after the split (4 in a 4:1 split).",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.APPLIED)
@@ -237,7 +237,7 @@ class DividendSuggestion(UserOwnedModel):
     )
     amount_per_share = models.DecimalField(max_digits=20, decimal_places=6, help_text="Gross amount per share.")
     currency = models.CharField(max_length=3, help_text="Currency of the Yahoo quote the amount is in.")
-    shares = models.DecimalField(max_digits=20, decimal_places=6, help_text="Shares held on the ex-dividend date.")
+    shares = models.DecimalField(max_digits=22, decimal_places=8, help_text="Shares held on the ex-dividend date.")
     gross = models.DecimalField(max_digits=20, decimal_places=2, help_text="Estimated gross = shares × amount.")
     tax = models.DecimalField(
         max_digits=20,

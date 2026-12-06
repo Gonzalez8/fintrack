@@ -696,6 +696,7 @@
   "settings.marketPrice": "Prix du marché",
   "settings.moneyDecimals": "Décimales argent",
   "settings.quantityDecimals": "Décimales quantité",
+  "settings.quantityDecimalsHelp": "Nombre de décimales affichées pour les quantités (max. 8). Affichage seulement : la quantité exacte est enregistrée et utilisée dans tous les calculs.",
   "settings.taxCountry": "Résidence fiscale",
   "settings.taxCountryHelp": "Votre pays de résidence fiscale. L'assistant de déclaration (Modo Renta) n'est disponible que pour l'Espagne pour l'instant ; les pays marqués ✓ disposent d'un adaptateur.",
   "settings.priceUpdateFreq": "Actualiser les prix toutes les",

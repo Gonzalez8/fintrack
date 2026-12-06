@@ -145,7 +145,7 @@ class TestSimulateSale:
         s.fiscal_cost_method = Settings.CostBasisMethod.LIFO
         s.save()
         tax = simulate_sale(user, asset.id, Decimal("1"), Decimal("80"), today=TODAY)["tax"]
-        assert tax["wash_sale"]["recent_buys"] == [{"date": "2026-05-20", "quantity": "1.000000"}]
+        assert tax["wash_sale"]["recent_buys"] == [{"date": "2026-05-20", "quantity": "1.00000000"}]
         assert tax["wash_sale"]["rebuy_until"] == "2026-08-15"
 
     def test_no_estimate_without_a_tax_adapter(self, user, asset, three_lots):

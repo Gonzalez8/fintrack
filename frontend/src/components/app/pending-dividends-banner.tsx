@@ -8,7 +8,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useTranslations } from "@/i18n/use-translations";
 import { formatSplitDate } from "@/lib/splits";
-import { cn, formatDate, formatQty, uiLocale } from "@/lib/utils";
+import { cn, formatDate, uiLocale } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import type { DividendSuggestion, PaginatedResponse } from "@/types";
 
 export const DIVIDEND_SUGGESTIONS_KEY = ["dividend-suggestions", "PENDING", "due"];
@@ -80,6 +81,7 @@ export function UpcomingDividendsCard() {
  * links there; nothing is recorded until the user saves it.
  */
 export function PendingDividendsBanner({ onReview }: { onReview?: (s: DividendSuggestion) => void }) {
+  const formatQty = useFormatQty();
   const t = useTranslations();
   const queryClient = useQueryClient();
 

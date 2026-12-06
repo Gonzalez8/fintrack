@@ -19,7 +19,8 @@ import { DetailDrawer } from "@/components/app/detail-drawer";
 import { AssetCombobox } from "@/components/app/asset-combobox";
 import { Plus, Search, Pencil, Trash2, Download, RefreshCw, HandCoins } from "lucide-react";
 import { toast } from "sonner";
-import { formatMoney, formatQty } from "@/lib/utils";
+import { formatMoney, plainQty } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import { useTranslations } from "@/i18n/use-translations";
 import type { Dividend, DividendFormData, DividendSuggestion, Asset, PaginatedResponse, PortfolioData } from "@/types";
 import { DIVIDEND_SUGGESTIONS_KEY, PendingDividendsBanner, UpcomingDividendsCard, formatDraftAmount } from "@/components/app/pending-dividends-banner";
@@ -335,6 +336,7 @@ function DividendDialog({
   /** Yahoo draft to review: pre-fills the form and saving accepts it. */
   suggestion?: DividendSuggestion | null;
 }) {
+  const formatQty = useFormatQty();
   const queryClient = useQueryClient();
   const t = useTranslations();
   const [form, setForm] = useState<DividendFormData>({
@@ -385,7 +387,7 @@ function DividendDialog({
         // Yahoo only knows the ex-date: the user replaces it with the payment date
         date: suggestion.pay_date ?? suggestion.ex_date,
         asset: suggestion.asset,
-        shares: String(Number(suggestion.shares)),
+        shares: plainQty(suggestion.shares),
         gross: gross.toFixed(2),
         tax: tax.toFixed(2),
         domestic_tax: domestic.toFixed(2),

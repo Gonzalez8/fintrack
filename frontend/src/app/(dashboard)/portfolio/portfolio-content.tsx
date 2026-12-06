@@ -29,12 +29,14 @@ const RVEvolutionChart = dynamic(
   () => import("@/components/app/rv-evolution-chart").then((m) => ({ default: m.RVEvolutionChart })),
   { ssr: false },
 );
-import { formatMoney, formatQty, moneyColor } from "@/lib/utils";
+import { formatMoney, moneyColor } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import { ASSET_TYPE_BADGE_COLORS } from "@/lib/constants";
 import type { PortfolioData, Position } from "@/types";
 import { useTranslations } from "@/i18n/use-translations";
 
 export function PortfolioContent() {
+  const formatQty = useFormatQty();
   const t = useTranslations();
   const queryClient = useQueryClient();
   const [updating, setUpdating] = useState(false);

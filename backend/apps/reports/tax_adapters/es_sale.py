@@ -102,7 +102,7 @@ def wash_sale(user, asset, today: datetime.date) -> dict:
         owner=user, asset=asset, type=Transaction.TransactionType.BUY, date__gte=since, date__lte=today
     ).order_by("date")
     return {
-        "recent_buys": [{"date": t.date.isoformat(), "quantity": str(t.quantity)} for t in recent],
+        "recent_buys": [{"date": t.date.isoformat(), "quantity": format(t.quantity, "f")} for t in recent],
         "rebuy_until": _add_months(today, WASH_MONTHS).isoformat(),
     }
 

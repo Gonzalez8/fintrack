@@ -10,7 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from apps.assets.models import Asset, Settings
 
-from .services import _process_transactions
+from .services import QTY_Q, _process_transactions, is_dust, qty_str
 
 
 class SaleSimulationError(ValueError):
@@ -32,8 +32,8 @@ def _sell(open_lots, quantity: Decimal, price: Decimal, commission: Decimal, met
         rows.append(
             {
                 "date": lot.get("date"),
-                "quantity_held": str(lot["qty"]),
-                "quantity_sold": str(sold),
+                "quantity_held": qty_str(lot["qty"]),
+                "quantity_sold": qty_str(sold),
                 "unit_cost": lot["price_per_unit"],
                 "cost": cost,
                 "gain": sold * price - cost - lot_commission if sold else Decimal("0"),
@@ -61,12 +61,17 @@ def simulate_sale(
         raise SaleSimulationError("Unknown asset.")
     method = settings.fiscal_cost_method
     lots, _, _, _ = _process_transactions(user, method=method)
-    open_lots = [lot for lot in lots.get(asset.pk, ()) if lot["qty"] > 0]
+    open_lots = [lot for lot in lots.get(asset.pk, ()) if lot["qty"] > 0 and not is_dust(lot["qty"])]
     held = sum((lot["qty"] for lot in open_lots), Decimal("0"))
     if held <= 0:
         raise SaleSimulationError("No shares of this asset are held.")
-    if quantity <= 0 or quantity > held:
-        raise SaleSimulationError(f"Quantity must be between 0 and the {held} shares held.")
+    if quantity != quantity.quantize(QTY_Q):
+        raise SaleSimulationError("Quantity can have at most 8 decimals.")
+    if quantity <= 0 or quantity > held.quantize(QTY_Q, rounding=ROUND_HALF_UP):
+        raise SaleSimulationError(f"Quantity must be between 0 and the {qty_str(held)} shares held.")
+    # The shown (8-decimal) total sells the whole position, including what a non-integer split left over
+    if quantity == held.quantize(QTY_Q, rounding=ROUND_HALF_UP):
+        quantity = held
     if price is None:
         price = asset.current_price or Decimal("0")
     if price < 0 or commission < 0:
@@ -90,12 +95,12 @@ def simulate_sale(
             "name": asset.name,
             "ticker": asset.ticker,
             "currency": asset.currency,
-            "held": str(held),
+            "held": qty_str(held),
             "current_price": str(asset.current_price) if asset.current_price is not None else None,
         },
         "method": method,
         "date": today.isoformat(),
-        "quantity": str(quantity),
+        "quantity": qty_str(quantity),
         "price": str(price),
         "commission": str(q(commission)),
         "proceeds": str(q(proceeds)),
@@ -126,7 +131,7 @@ def loss_harvest(user, selected: set | None = None, today: datetime.date | None 
 
     candidates, positions = [], []
     for asset_id, asset_lots in lots.items():
-        open_lots = [lot for lot in asset_lots if lot["qty"] > 0]
+        open_lots = [lot for lot in asset_lots if lot["qty"] > 0 and not is_dust(lot["qty"])]
         asset = asset_map.get(asset_id)
         if not open_lots or asset is None or not asset.current_price:
             continue
@@ -142,7 +147,7 @@ def loss_harvest(user, selected: set | None = None, today: datetime.date | None 
                 "asset_name": asset.name,
                 "asset_ticker": asset.ticker,
                 "currency": asset.currency,
-                "quantity": str(held),
+                "quantity": qty_str(held),
                 "price": str(asset.current_price),
                 "cost_basis": str(cost_basis.quantize(money_exp, rounding=ROUND_HALF_UP)),
                 "loss": str((-gain).quantize(money_exp, rounding=ROUND_HALF_UP)),

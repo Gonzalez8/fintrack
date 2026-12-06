@@ -1,41 +1,33 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { api } from "@/lib/api-client";
-import { getQtyDecimals, setQtyDecimals } from "@/lib/utils";
+import { clampQtyDecimals, formatQty, MAX_QTY_DECIMALS } from "@/lib/utils";
 import type { Settings } from "@/types";
 
+const QtyDecimalsContext = createContext<number>(MAX_QTY_DECIMALS);
+
 /**
- * Applies the user's `rounding_qty` setting to formatQty (display only).
+ * Provides the user's `rounding_qty` setting (display only) to `useFormatQty`.
  *
- * `initial` comes from the settings read on the server, so server and browser render the same first frame. When
- * the setting changes (Settings → save invalidates the "settings" query) the children are re-rendered so every
- * quantity picks up the new value. Like the privacy flag, the module value is shared on the server by concurrent
- * requests; at worst a quantity shows with another user's decimals and hydrates with a warning.
+ * `initial` comes from the settings read on the server, so server and browser render the same first frame.
+ * Afterwards the "settings" query is the source: saving the setting invalidates it and every quantity re-renders
+ * through the context, without remounting the page. No module-level state, so concurrent server renders of
+ * different users never share it.
  */
 export function QtyDecimalsProvider({ children, initial }: { children: ReactNode; initial?: number | null }) {
-  const [decimals, setDecimals] = useState(() => {
-    setQtyDecimals(initial);
-    return getQtyDecimals();
-  });
-
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => api.get<Settings>("/settings/"),
     staleTime: 10 * 60_000,
   });
+  const decimals = clampQtyDecimals(settings?.rounding_qty ?? initial);
+  return <QtyDecimalsContext value={decimals}>{children}</QtyDecimalsContext>;
+}
 
-  if (settings) {
-    setQtyDecimals(settings.rounding_qty);
-    const next = getQtyDecimals();
-    // Adjusting state while rendering is React's documented way to react to a changed value without an effect.
-    if (next !== decimals) setDecimals(next);
-  }
-
-  return (
-    <div key={decimals} className="contents">
-      {children}
-    </div>
-  );
+/** formatQty with the user's decimals: `const formatQty = useFormatQty();` */
+export function useFormatQty() {
+  const decimals = useContext(QtyDecimalsContext);
+  return useCallback((value: string | number | null | undefined) => formatQty(value, decimals), [decimals]);
 }

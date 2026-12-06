@@ -27,6 +27,12 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Decimals the user wants to see in quantities (display only), fetched alongside the user; the default if
+  // settings can't be read.
+  const qtyDecimalsPromise = djangoFetch<Settings>("/api/settings/", { cache: "no-store" })
+    .then((s) => s.rounding_qty)
+    .catch(() => null);
+
   let user: User;
   try {
     user = await djangoFetch<User>("/api/auth/me/", { cache: "no-store" });
@@ -41,10 +47,7 @@ export default async function DashboardLayout({
     throw err;
   }
 
-  // Decimals the user wants to see in quantities (display only); the default if settings can't be read.
-  const qtyDecimals = await djangoFetch<Settings>("/api/settings/", { cache: "no-store" })
-    .then((s) => s.rounding_qty)
-    .catch(() => null);
+  const qtyDecimals = await qtyDecimalsPromise;
 
   const cookieStore = await cookies();
   const isDemo = isDemoToken(cookieStore.get(COOKIE_ACCESS)?.value);

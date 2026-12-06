@@ -22,7 +22,8 @@ import { AssetCombobox } from "@/components/app/asset-combobox";
 import { ShoppingCart, TrendingDown, Gift, Search, Pencil, Trash2, Download, Info, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { TRANSACTION_TYPE_KEYS, TX_TYPE_BADGE_COLORS } from "@/lib/constants";
-import { formatMoney, formatQty } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import { useTranslations } from "@/i18n/use-translations";
 import type { Transaction, TransactionFormData, Asset, Account, PaginatedResponse, PortfolioData, StockSplit } from "@/types";
 import { formatSplitRatio, interleaveSplits, splitAdjustedQuantity, type SplitRow } from "@/lib/splits";
@@ -32,6 +33,7 @@ import { buildTransactionsQuery } from "@/lib/transactions-query";
 const PAGE_SIZE = 25;
 
 export function TransactionsContent() {
+  const formatQty = useFormatQty();
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -505,6 +507,7 @@ function TransactionDialog({
   transaction: Transaction | null;
   defaultType: "BUY" | "SELL" | "GIFT";
 }) {
+  const formatQty = useFormatQty();
   const queryClient = useQueryClient();
   const t = useTranslations();
   const [form, setForm] = useState<TransactionFormData>({

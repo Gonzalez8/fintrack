@@ -11,7 +11,7 @@ from .models import Dividend, DividendSuggestion, StockSplit, Transaction
 
 logger = logging.getLogger(__name__)
 
-RATIO_Q = Decimal("0.000001")
+PER_SHARE_Q = Decimal("0.000001")  # DividendSuggestion.amount_per_share (money per share)
 SPLIT_RATIO_Q = Decimal("0.00000001")  # StockSplit.ratio_from/ratio_to have 8 decimals
 
 
@@ -311,7 +311,7 @@ def detect_dividends(user, asset=None, backfill=False, today=None):
             for split_date, ratio in splits:
                 if split_date >= ex_date:
                     factor *= Decimal(str(ratio))
-            amount = (Decimal(str(adjusted_amount)) * factor).quantize(RATIO_Q, rounding=ROUND_HALF_UP)
+            amount = (Decimal(str(adjusted_amount)) * factor).quantize(PER_SHARE_Q, rounding=ROUND_HALF_UP)
             gross = (shares * amount).quantize(MONEY_Q, rounding=ROUND_HALF_UP)
             created.append(
                 DividendSuggestion.objects.create(

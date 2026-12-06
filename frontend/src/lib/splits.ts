@@ -1,12 +1,12 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { uiLocale } from "@/lib/utils";
+import { plainQty, uiLocale } from "@/lib/utils";
 import type { StockSplit } from "@/types";
 
 /** "4:1" for a 4-for-1 split, "1:10" for a 1-for-10 reverse split. */
 export function formatSplitRatio(split: Pick<StockSplit, "ratio_from" | "ratio_to">): string {
-  return `${Number(split.ratio_to)}:${Number(split.ratio_from)}`;
+  return `${plainQty(split.ratio_to)}:${plainQty(split.ratio_from)}`;
 }
 
 export function formatSplitDate(date: string): string {

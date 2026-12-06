@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatDate, formatMoney, formatPct, formatQty, getQtyDecimals, moneyColor, formatMonthYear, setQtyDecimals, uiLocale } from "./utils";
+import { formatDate, formatMoney, formatPct, clampQtyDecimals, formatQty, moneyColor, plainQty, formatMonthYear, uiLocale } from "./utils";
 
 describe("formatMoney", () => {
   it("formats positive numbers", () => {
@@ -75,12 +75,24 @@ describe("formatQty", () => {
   });
 
   it("follows the rounding_qty setting, display only", () => {
-    setQtyDecimals(4);
-    expect(formatQty("0.0124615")).toBe("0,0125");
-    setQtyDecimals(12);
-    expect(getQtyDecimals()).toBe(8);
-    setQtyDecimals(undefined);
-    expect(getQtyDecimals()).toBe(8);
+    expect(formatQty("0.0124615", 4)).toBe("0,0125");
+    expect(clampQtyDecimals(12)).toBe(8);
+    expect(clampQtyDecimals(-1)).toBe(0);
+    expect(clampQtyDecimals(undefined)).toBe(8);
+  });
+});
+
+describe("plainQty", () => {
+  it("never uses exponent notation", () => {
+    expect(plainQty(0.0000001)).toBe("0.0000001");
+    expect(plainQty("0.00000001")).toBe("0.00000001");
+  });
+
+  it("trims trailing zeros without losing digits", () => {
+    expect(plainQty("4.00000000")).toBe("4");
+    expect(plainQty("12345678901234.12345678")).toBe("12345678901234.12345678");
+    expect(plainQty("0.00000000")).toBe("0");
+    expect(plainQty(100)).toBe("100");
   });
 });
 

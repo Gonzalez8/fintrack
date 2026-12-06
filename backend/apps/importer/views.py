@@ -188,7 +188,11 @@ class BackupImportView(APIView):
 
                 if "settings" in payload:
                     settings_obj = Settings.load(user)
-                    ser = SettingsSerializer(settings_obj, data=payload["settings"], partial=True)
+                    restored = dict(payload["settings"])
+                    # Older backups may carry any value; the setting (display only) now goes up to 8
+                    if isinstance(restored.get("rounding_qty"), int) and restored["rounding_qty"] > 8:
+                        restored["rounding_qty"] = 8
+                    ser = SettingsSerializer(settings_obj, data=restored, partial=True)
                     if ser.is_valid(raise_exception=True):
                         ser.save()
                         counts["settings"] = True

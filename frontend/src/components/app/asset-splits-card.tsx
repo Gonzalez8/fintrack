@@ -13,6 +13,7 @@ import { SwipeCard } from "@/components/app/swipe-card";
 import { DetailDrawer } from "@/components/app/detail-drawer";
 import { useTranslations } from "@/i18n/use-translations";
 import { formatSplitDate, formatSplitRatio, useSplitsChanged } from "@/lib/splits";
+import { plainQty } from "@/lib/utils";
 import type { Asset, PaginatedResponse, StockSplit, StockSplitStatus } from "@/types";
 
 const STATUS_KEYS: Record<StockSplitStatus, string> = {
@@ -88,7 +89,7 @@ export function AssetSplitsCard({ asset }: { asset: Asset }) {
 
   const startEdit = (s: StockSplit) => {
     setEditingId(s.id);
-    setForm({ date: s.date, ratio_to: String(Number(s.ratio_to)), ratio_from: String(Number(s.ratio_from)) });
+    setForm({ date: s.date, ratio_to: plainQty(s.ratio_to), ratio_from: plainQty(s.ratio_from) });
   };
 
   const confirmDelete = (s: StockSplit) => {

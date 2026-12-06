@@ -445,3 +445,34 @@ class TestImportReplaces:
         set_user_cache(user.pk, NS_PORTFOLIO, {"stale": True})
         assert _import(client, {"version": "1.0"}).status_code == 200
         assert get_user_cache(user.pk, NS_PORTFOLIO) is None
+
+
+@pytest.mark.django_db
+def test_backup_round_trips_eight_decimal_quantities(client, user):
+    from apps.transactions.models import StockSplit
+
+    account = Account.objects.create(owner=user, name="Exchange")
+    btc = Asset.objects.create(owner=user, name="Bitcoin", ticker="BTC-EUR", type="CRYPTO")
+    Transaction.objects.create(
+        owner=user, date=datetime.date(2026, 1, 10), type="BUY", asset=btc, account=account,
+        quantity=Decimal("0.01246151"), price=Decimal("60000"),
+    )  # fmt: skip
+    Dividend.objects.create(
+        owner=user, date=datetime.date(2026, 2, 1), asset=btc, shares=Decimal("0.00000001"),
+        gross=Decimal("1"), net=Decimal("1"),
+    )  # fmt: skip
+    StockSplit.objects.create(
+        owner=user, asset=btc, date=datetime.date(2026, 3, 1), ratio_from=Decimal("3"), ratio_to=Decimal("1.12345678")
+    )
+    exported = client.get("/api/backup/export/").json()
+    exported["settings"]["rounding_qty"] = 10  # older backups may carry any value; the setting now stops at 8
+
+    file = SimpleUploadedFile("b.json", json.dumps(exported).encode(), content_type="application/json")
+    res = client.post("/api/backup/import/", {"file": file}, format="multipart")
+    assert res.status_code == 200, res.data
+    assert Transaction.objects.get(owner=user).quantity == Decimal("0.01246151")
+    assert Dividend.objects.get(owner=user).shares == Decimal("0.00000001")
+    assert StockSplit.objects.get(owner=user).ratio_to == Decimal("1.12345678")
+    from apps.assets.models import Settings
+
+    assert Settings.load(user).rounding_qty == 8

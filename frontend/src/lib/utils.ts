@@ -44,23 +44,32 @@ export function formatPct(value: string | number | null | undefined): string {
 /** Most decimals a quantity can have (Transaction.quantity stores 8: 1 satoshi = 0.00000001 BTC). */
 export const MAX_QTY_DECIMALS = 8;
 
-// Global flag readable by formatQty (non-hook utility), from the user's `rounding_qty` setting.
-let _qtyDecimals = MAX_QTY_DECIMALS;
-
-export function setQtyDecimals(decimals: number | null | undefined): void {
-  _qtyDecimals =
-    decimals == null || isNaN(decimals) ? MAX_QTY_DECIMALS : Math.min(Math.max(Math.trunc(decimals), 0), MAX_QTY_DECIMALS);
-}
-
-export function getQtyDecimals(): number {
-  return _qtyDecimals;
+/** The `rounding_qty` setting as usable decimals: 0–8, 8 when unknown. */
+export function clampQtyDecimals(decimals: number | null | undefined): number {
+  return decimals == null || isNaN(decimals) ? MAX_QTY_DECIMALS : Math.min(Math.max(Math.trunc(decimals), 0), MAX_QTY_DECIMALS);
 }
 
 /**
- * Format a quantity (shares, units) with at most the user's `rounding_qty` decimals (8 by default).
- * Display only: the stored and computed quantity stays exact. Trailing zeros are trimmed.
+ * A quantity as a plain decimal string for inputs and ratios: "0.00000001", never JavaScript's "1e-8".
+ * Strings from the API are trimmed textually (exact); numbers are rounded to 8 decimals first.
  */
-export function formatQty(value: string | number | null | undefined, maxDecimals = _qtyDecimals): string {
+export function plainQty(value: string | number | null | undefined): string {
+  if (value == null || value === "") return "";
+  if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value.trim())) {
+    const v = value.trim();
+    return v.includes(".") ? v.replace(/\.?0+$/, "") : v;
+  }
+  const num = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(num)) return "";
+  return num.toFixed(MAX_QTY_DECIMALS).replace(/\.?0+$/, "");
+}
+
+/**
+ * Format a quantity (shares, units) with at most `maxDecimals` decimals (8 by default); components use
+ * `useFormatQty()` (lib/qty-decimals) to apply the user's `rounding_qty`. Display only: the stored and computed
+ * quantity stays exact. Trailing zeros are trimmed.
+ */
+export function formatQty(value: string | number | null | undefined, maxDecimals = MAX_QTY_DECIMALS): string {
   if (value == null || value === "") return "—";
   const num = typeof value === "string" ? parseFloat(value) : value;
   if (isNaN(num)) return "—";

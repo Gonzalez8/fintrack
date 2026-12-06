@@ -5,6 +5,8 @@ display-only (the web applies it), so it never changes a figure here.
 """
 
 import datetime
+import json
+import re
 from decimal import Decimal
 
 import pytest
@@ -157,6 +159,110 @@ class TestEngine:
         sold = sum((Decimal(lot["quantity_sold"]) for lot in r["lots"]), Decimal("0"))
         assert sold == Decimal("0.01300001")
         assert Decimal(r["lots"][1]["quantity_sold"]) == Decimal("0.00053851")
+
+
+class TestPlainNotation:
+    """str(Decimal) writes 1E-8; every quantity in a response must be plain."""
+
+    def test_one_satoshi_everywhere(self, client, user, btc, account):
+        _create(client, btc, account, "BUY", "2026-01-10", "0.00000002", "60000")
+        _create(client, btc, account, "SELL", "2026-02-10", "0.00000001", "70000")
+
+        data = calculate_portfolio_full(user)
+        assert data["positions"][0]["quantity"] == "0.00000001"
+        assert data["realized_sales"][0]["quantity"] == "0.00000001"
+        history = position_history(user, btc)
+        assert history["quantity"] == "0.00000001"
+        assert [e["quantity"] for e in history["events"]] == ["0.00000002", "0.00000001"]
+        sim = simulate_sale(user, btc.id, Decimal("0.00000001"), today=D(2026, 6, 1))
+        assert (sim["quantity"], sim["asset"]["held"]) == ("0.00000001", "0.00000001")
+        assert sim["lots"][0]["quantity_sold"] == "0.00000001"
+        res = client.get(f"/api/portfolio/simulate-sale/?asset_id={btc.id}&quantity=0.00000001")
+        assert not re.search(r"\dE-\d", json.dumps(res.json()))
+
+
+class TestNonIntegerSplit:
+    """A 3:2 split on 1 share leaves 1.5 shares; 2:3 leaves 0.666… that the screen shows as 0.66666667."""
+
+    @pytest.fixture
+    def two_thirds(self, user, btc, account):
+        Transaction.objects.create(
+            owner=user, asset=btc, account=account, type="BUY", date=D(2026, 1, 10),
+            quantity=Decimal("1"), price=Decimal("90"),
+        )  # fmt: skip
+        StockSplit.objects.create(
+            owner=user, asset=btc, date=D(2026, 2, 1), ratio_from=Decimal("3"), ratio_to=Decimal("2")
+        )
+
+    def test_shown_quantity_sells_the_whole_position(self, user, btc, two_thirds):
+        assert _position(user)["quantity"] == "0.66666667"
+        sim = simulate_sale(user, btc.id, Decimal("0.66666667"), Decimal("100"), today=D(2026, 6, 1))
+        assert sim["quantity"] == "0.66666667"
+        assert sim["cost_basis"] == "90.00"  # the whole cost goes out, nothing left behind
+
+    def test_more_than_held_is_refused(self, user, btc, two_thirds):
+        from apps.portfolio.sale_simulation import SaleSimulationError
+
+        with pytest.raises(SaleSimulationError, match="0.66666667 shares held"):
+            simulate_sale(user, btc.id, Decimal("0.66666668"), today=D(2026, 6, 1))
+
+    def test_dust_left_by_a_sale_is_not_a_position(self, client, user, btc, account, two_thirds):
+        StockSplit.objects.filter(owner=user).update(ratio_from=Decimal("3"), ratio_to=Decimal("1"))  # 0.333…
+        _create(client, btc, account, "SELL", "2026-03-01", "0.33333333", "100")  # leaves ≈ 3.3e-9
+        assert calculate_portfolio(user)["positions"] == []
+        from apps.portfolio.sale_simulation import SaleSimulationError, loss_harvest
+
+        with pytest.raises(SaleSimulationError, match="No shares"):
+            simulate_sale(user, btc.id, Decimal("0.00000001"), today=D(2026, 6, 1))
+        assert loss_harvest(user, today=D(2026, 6, 1))["positions"] == []
+
+
+class TestOtherOutputs:
+    def test_csv_export_is_plain(self, client, btc, account):
+        _create(client, btc, account, "BUY", "2026-01-10", "0.00000001", "60000")
+        body = b"".join(client.get("/api/export/transactions.csv").streaming_content).decode()
+        assert "0.00000001" in body and "1E-8" not in body
+
+    def test_split_factor_is_plain(self, client, user, btc, account):
+        _create(client, btc, account, "BUY", "2026-01-10", "1", "100")
+        StockSplit.objects.create(
+            owner=user, asset=btc, date=D(2026, 2, 1), ratio_from=Decimal("1"), ratio_to=Decimal("10")
+        )
+        (tx,) = client.get("/api/transactions/").json()["results"]
+        assert tx["split_factor"] == "10"
+
+    def test_history_rebuild_ignores_split_dust(self, client, user, btc, account):
+        from apps.portfolio.services import holdings_timeline
+
+        _create(client, btc, account, "BUY", "2026-01-10", "1", "90")
+        StockSplit.objects.create(
+            owner=user, asset=btc, date=D(2026, 2, 1), ratio_from=Decimal("3"), ratio_to=Decimal("1")
+        )
+        _create(client, btc, account, "SELL", "2026-03-01", "0.33333333", "100")  # leaves ≈ 3.3e-9
+        for method in ("FIFO", "WAC"):
+            assert holdings_timeline(user, method)[-1][1] == {}
+
+
+class TestNineDecimalsEverywhere:
+    def test_simulator_refuses_nine_decimals(self, client, user, btc, account):
+        _two_buys(client, btc, account)
+        res = client.get(f"/api/portfolio/simulate-sale/?asset_id={btc.id}&quantity=0.000000001")
+        assert res.status_code == 400
+        assert "8 decimals" in str(res.json())
+
+    def test_dividend_shares(self, client, btc):
+        res = client.post(
+            "/api/dividends/",
+            {"date": "2026-02-01", "asset": str(btc.id), "shares": "0.12345678", "gross": "1", "net": "1"},
+            format="json",
+        )
+        assert res.status_code == 201, res.json()
+        nine = {"date": "2026-03-01", "asset": str(btc.id), "shares": "0.123456789", "gross": "1", "net": "1"}
+        assert client.post("/api/dividends/", nine, format="json").status_code == 400
+
+    def test_rounding_qty_stops_at_eight(self, client):
+        assert client.patch("/api/settings/", {"rounding_qty": 9}, format="json").status_code == 400
+        assert client.patch("/api/settings/", {"rounding_qty": 4}, format="json").status_code == 200
 
 
 class TestRoundingQtyIsDisplayOnly:

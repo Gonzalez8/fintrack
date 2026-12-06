@@ -12,7 +12,13 @@ QTY_Q = Decimal("0.00000001")
 
 
 def qty_str(qty: Decimal) -> str:
-    return str(qty.quantize(QTY_Q, rounding=ROUND_HALF_UP))
+    """Quantity as a plain string with 8 decimals ("0.00000001", never str()'s "1E-8")."""
+    return format(qty.quantize(QTY_Q, rounding=ROUND_HALF_UP), "f")
+
+
+def is_dust(qty: Decimal) -> bool:
+    """Less than half the smallest storable quantity: what non-integer splits leave behind, not a holding."""
+    return qty.quantize(QTY_Q, rounding=ROUND_HALF_UP) <= 0
 
 
 logger = logging.getLogger(__name__)
@@ -114,7 +120,7 @@ def position_history(user, asset):
                 "id": str(tx.id),
                 "date": tx.date.isoformat(),
                 "account_name": tx.account.name,
-                "quantity": str(tx.quantity),
+                "quantity": qty_str(tx.quantity),
                 "price": str(tx.price) if tx.price is not None else None,
                 "quantity_after": qty_str(qty),
             }
@@ -162,11 +168,15 @@ def holdings_timeline(user, method):
 
     def held():
         if use_wac:
-            return {aid: (st["total_qty"], st["total_cost"]) for aid, st in wac_state.items() if st["total_qty"] > 0}
+            return {
+                aid: (st["total_qty"], st["total_cost"])
+                for aid, st in wac_state.items()
+                if st["total_qty"] > 0 and not is_dust(st["total_qty"])
+            }
         out = {}
         for aid, asset_lots in lots.items():
             qty = sum((lot["qty"] for lot in asset_lots), Decimal("0"))
-            if qty > 0:
+            if qty > 0 and not is_dust(qty):
                 out[aid] = (qty, sum((lot["qty"] * lot["ppu"] for lot in asset_lots), Decimal("0")))
         return out
 
@@ -292,12 +302,12 @@ def _process_lot_based(user, lifo=False):
                     "date": tx.date.isoformat(),
                     "asset_name": tx.asset.name,
                     "asset_ticker": tx.asset.ticker,
-                    "quantity": str(tx.quantity),
+                    "quantity": qty_str(tx.quantity),
                     "sell_price": str(sell_price.quantize(money_exp, rounding=ROUND_HALF_UP)),
                     "cost_basis": str(total_cost_basis),
                     "proceeds": str(sell_total),
                     "realized_pnl": str(pnl),
-                    "oversell_quantity": str(remaining),
+                    "oversell_quantity": qty_str(remaining),
                     "recorded_at": tx.created_at.isoformat(),
                 }
             )
@@ -369,12 +379,12 @@ def _process_wac(user):
                     "date": tx.date.isoformat(),
                     "asset_name": tx.asset.name,
                     "asset_ticker": tx.asset.ticker,
-                    "quantity": str(tx.quantity),
+                    "quantity": qty_str(tx.quantity),
                     "sell_price": str(sell_price.quantize(money_exp, rounding=ROUND_HALF_UP)),
                     "cost_basis": str(cost_basis),
                     "proceeds": str(sell_total),
                     "realized_pnl": str(pnl),
-                    "oversell_quantity": str(oversell_qty),
+                    "oversell_quantity": qty_str(oversell_qty),
                     "recorded_at": tx.created_at.isoformat(),
                 }
             )
@@ -442,7 +452,7 @@ def _build_portfolio(lots, asset_map, money_exp, user):
         qty = sum((lot["qty"] for lot in asset_lots), Decimal("0"))
         cost_total = sum((lot["qty"] * lot["price_per_unit"] for lot in asset_lots), Decimal("0"))
 
-        if qty.quantize(QTY_Q, rounding=ROUND_HALF_UP) <= 0:
+        if is_dust(qty):
             continue
         asset = asset_map[aid]
         if not asset.current_price:

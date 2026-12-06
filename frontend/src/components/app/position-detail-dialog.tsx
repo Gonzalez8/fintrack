@@ -11,7 +11,8 @@ import { useReturns } from "@/components/app/returns-details";
 import { SaleSimulatorDialog } from "@/components/app/sale-simulator-dialog";
 import { useTranslations } from "@/i18n/use-translations";
 import { describeSplit } from "@/lib/splits";
-import { formatDate, formatMoney, formatPct, formatQty, moneyColor } from "@/lib/utils";
+import { formatDate, formatMoney, formatPct, moneyColor } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import type { Position } from "@/types";
 
 const PriceChart = dynamic(
@@ -24,6 +25,7 @@ const PriceChart = dynamic(
  * tooltip), the position's figures, a link to the asset page and the price chart.
  */
 export function PositionDetailDialog({ position, onClose }: { position: Position | null; onClose: () => void }) {
+  const formatQty = useFormatQty();
   const t = useTranslations();
   const { data: returns } = useReturns();
   const annual = position ? returns?.assets.find((a) => a.asset_id === position.asset_id) : undefined;

@@ -5,11 +5,13 @@ from django.db import migrations, models
 
 
 def raise_old_default(apps, schema_editor):
-    """Settings still on the old default (6) move to 8 so crypto quantities show in full.
+    """Settings still on the old default (6), or above the new maximum, move to 8 so crypto quantities show in full.
 
     Display-only setting: no stored amount or quantity changes.
     """
-    apps.get_model("assets", "Settings").objects.filter(rounding_qty=6).update(rounding_qty=8)
+    settings = apps.get_model("assets", "Settings").objects
+    settings.filter(rounding_qty=6).update(rounding_qty=8)
+    settings.filter(rounding_qty__gt=8).update(rounding_qty=8)  # the setting now goes up to 8
 
 
 class Migration(migrations.Migration):

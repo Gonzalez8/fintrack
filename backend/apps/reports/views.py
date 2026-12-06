@@ -241,7 +241,7 @@ class ExportTransactionsCSV(APIView):
                         tx.asset.name,
                         tx.asset.ticker or "",
                         tx.account.name,
-                        tx.quantity,
+                        format(tx.quantity, "f"),  # never "1E-8"
                         tx.price or "",
                         tx.commission,
                         tx.tax,
@@ -269,7 +269,7 @@ class ExportDividendsCSV(APIView):
                     [
                         d.date,
                         d.asset.name,
-                        d.shares or "",
+                        format(d.shares, "f") if d.shares is not None else "",
                         d.gross,
                         d.tax,
                         d.domestic_tax,

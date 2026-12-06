@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/table";
 import { DataTable, type Column } from "@/components/app/data-table";
 import { MoneyCell } from "@/components/app/money-cell";
-import { formatMoney, formatPct, formatQty } from "@/lib/utils";
+import { formatMoney, formatPct } from "@/lib/utils";
+import { useFormatQty } from "@/lib/qty-decimals";
 import { useTranslations } from "@/i18n/use-translations";
 import type {
   YearSummary,
@@ -91,6 +92,7 @@ function aggregatePayrolls(payrolls: Payroll[]): PayrollAggregates {
 }
 
 export function FinancialAnalysisTab({ year }: Props) {
+  const formatQty = useFormatQty();
   const t = useTranslations();
 
   const { data: years } = useQuery({

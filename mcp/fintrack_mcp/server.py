@@ -161,9 +161,12 @@ QTY_DECIMALS = 8  # Fintrack stores quantities with up to 8 decimals (1 satoshi 
 def _quantity(value: str | None, field: str) -> str | None:
     """Like _decimal, but refuses more decimals than Fintrack stores instead of letting it round."""
     result = _decimal(value, field)
-    if result is not None and -Decimal(result).normalize().as_tuple().exponent > QTY_DECIMALS:
+    if result is None:
+        return None
+    number = Decimal(result).normalize()  # "0.50000000000" is 0.5: trailing zeros are not decimals
+    if -number.as_tuple().exponent > QTY_DECIMALS:
         raise ToolError(f'"{field}" has more than {QTY_DECIMALS} decimals ({value!r}); Fintrack stores up to 8.')
-    return result
+    return format(number, "f")
 
 
 def _today() -> str:
@@ -609,8 +612,8 @@ def create_server(client: FintrackClient) -> MCPServer:
                     "ticker": d.get("asset_ticker"),
                     "dividend_date": d["date"],
                     "dividend_shares": d["shares"],
-                    "shares_from_operations": str(held),
-                    "difference": str(shares - held),
+                    "shares_from_operations": format(held, "f"),
+                    "difference": format(shares - held, "f"),
                 }
                 # Recorded on the payment date, but entitlement was fixed at the ex-date, which can fall before a
                 # split (e.g. BYD 2025: ex-date and 3:1 split on 10 June, paid on pre-split shares in July)
@@ -1353,9 +1356,9 @@ def create_server(client: FintrackClient) -> MCPServer:
             proposed["asset"] = (await resolve_asset(asset))["id"]
         if account is not None:
             proposed["account"] = (await resolve_account(account))["id"]
-        if quantity is not None:
-            _quantity(quantity, "quantity")
         _money_edit(proposed, "quantity", quantity)
+        if "quantity" in proposed:
+            proposed["quantity"] = _quantity(quantity, "quantity")
         _money_edit(proposed, "price", price, clearable=True)
         _money_edit(proposed, "commission", commission)
         _money_edit(proposed, "tax", tax)
@@ -1377,7 +1380,9 @@ def create_server(client: FintrackClient) -> MCPServer:
         dividend_id: RecordId,
         date: EditDate = None,
         asset: Annotated[str | None, Field(description="Move it to another asset (ticker, name or id).")] = None,
-        shares: EditClearable = None,
+        shares: Annotated[
+            str | None, Field(description='New shares, up to 8 decimals; omit to keep them, "" clears them.')
+        ] = None,
         gross: Edit = None,
         tax: Edit = None,
         domestic_tax: Edit = None,
@@ -1395,6 +1400,8 @@ def create_server(client: FintrackClient) -> MCPServer:
         if asset is not None:
             proposed["asset"] = (await resolve_asset(asset))["id"]
         _money_edit(proposed, "shares", shares, clearable=True)
+        if proposed.get("shares") is not None:
+            proposed["shares"] = _quantity(shares, "shares")
         for field, value in (
             ("gross", gross),
             ("tax", tax),

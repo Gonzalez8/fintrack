@@ -12,6 +12,7 @@ from .models import Dividend, DividendSuggestion, StockSplit, Transaction
 logger = logging.getLogger(__name__)
 
 RATIO_Q = Decimal("0.000001")
+SPLIT_RATIO_Q = Decimal("0.00000001")  # StockSplit.ratio_from/ratio_to have 8 decimals
 
 
 def _fetch_yahoo_splits(ticker):
@@ -28,8 +29,8 @@ def ratio_parts(ratio):
     4.0 → (1, 4) for a 4:1 split; 0.1 → (10, 1) for a 1:10 reverse split.
     """
     if ratio >= 1:
-        return Decimal("1"), Decimal(str(ratio)).quantize(RATIO_Q, rounding=ROUND_HALF_UP)
-    return Decimal(str(1 / ratio)).quantize(RATIO_Q, rounding=ROUND_HALF_UP), Decimal("1")
+        return Decimal("1"), Decimal(str(ratio)).quantize(SPLIT_RATIO_Q, rounding=ROUND_HALF_UP)
+    return Decimal(str(1 / ratio)).quantize(SPLIT_RATIO_Q, rounding=ROUND_HALF_UP), Decimal("1")
 
 
 def _held_quantity(user, asset, before, yahoo_splits):

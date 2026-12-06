@@ -63,7 +63,7 @@ Track your portfolio, transactions, dividends, interests and taxes from a single
 - **Position history** — Per-asset timeline of operations and splits with the shares held after each step, so the current quantity can be reconciled with your broker. Split badges in the portfolio and split rows in the operations list ("28 → 112 today")
 
 ### Transaction Tracking
-- **Buy / Sell / Gift** transactions with commission and tax support
+- **Buy / Sell / Gift** transactions with commission and tax support. Quantities keep up to 8 decimals (1 satoshi = 0.00000001 BTC), stored and computed exactly; *Settings → Quantity decimals* only changes how many the screens show
 - **Dividend tracking** — Gross, withholding tax, administration / custody fees, net and withholding rate per asset; each asset's page lists its dividends with the net total
 - **Dividend drafts** — Dividends detected on Yahoo Finance become pre-filled drafts (shares held on the ex-date, estimated gross and withholding). Review each one against your broker and accept it; drafts never count in reports or tax until accepted, and existing dividends are never duplicated. When Yahoo publishes the payment date (looked up on the primary listing through the ISIN, e.g. MSFT for Frankfurt's MSF.F), a dividend not paid yet shows under *Upcoming payments* with its date and only asks for review once paid
 - **Type-to-search pickers** — Pick the asset of a trade or dividend by typing part of its name or ticker

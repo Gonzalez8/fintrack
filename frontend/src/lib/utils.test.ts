@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatDate, formatMoney, formatPct, formatQty, moneyColor, formatMonthYear, uiLocale } from "./utils";
+import { formatDate, formatMoney, formatPct, formatQty, getQtyDecimals, moneyColor, formatMonthYear, setQtyDecimals, uiLocale } from "./utils";
 
 describe("formatMoney", () => {
   it("formats positive numbers", () => {
@@ -62,6 +62,25 @@ describe("formatQty", () => {
 
   it("returns dash for null", () => {
     expect(formatQty(null)).toBe("—");
+  });
+
+  it("shows up to 8 decimals by default (crypto)", () => {
+    expect(formatQty("0.0124615")).toBe("0,0124615");
+    expect(formatQty("0.00000001")).toBe("0,00000001");
+    expect(formatQty("0.01386279")).toBe("0,01386279");
+  });
+
+  it("trims the trailing zeros the API sends", () => {
+    expect(formatQty("33.00000000")).toBe("33");
+  });
+
+  it("follows the rounding_qty setting, display only", () => {
+    setQtyDecimals(4);
+    expect(formatQty("0.0124615")).toBe("0,0125");
+    setQtyDecimals(12);
+    expect(getQtyDecimals()).toBe(8);
+    setQtyDecimals(undefined);
+    expect(getQtyDecimals()).toBe(8);
   });
 });
 

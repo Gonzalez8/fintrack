@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { useTranslations } from "@/i18n/use-translations";
-import { cn, formatDate, formatMoney, formatQty, moneyColor } from "@/lib/utils";
+import { cn, formatDate, formatMoney, formatQty, MAX_QTY_DECIMALS, moneyColor } from "@/lib/utils";
 import type { SaleSimulation } from "@/types";
 
 /** Waits until the user stops typing before asking the backend again. */
@@ -97,7 +97,7 @@ export function SaleSimulatorDialog({
                 max={asset.held}
                 step={asset.held / 100}
                 value={[Math.min(parseFloat(quantity) || 0, asset.held)]}
-                onValueChange={(v) => setQuantity(String(+(Array.isArray(v) ? v[0] : v).toFixed(6)))}
+                onValueChange={(v) => setQuantity(String(+(Array.isArray(v) ? v[0] : v).toFixed(MAX_QTY_DECIMALS)))}
               />
               <Input
                 id="sale-qty"

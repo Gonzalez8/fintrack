@@ -12,7 +12,7 @@ import { getDictionary } from "@/i18n/config";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, COOKIE_ACCESS, isDemoToken } from "@/lib/constants";
 import { DemoBanner } from "@/components/app/demo-banner";
 import type { Locale } from "@/lib/constants";
-import type { User } from "@/types";
+import type { Settings, User } from "@/types";
 
 export const metadata: Metadata = {
   robots: {
@@ -41,6 +41,11 @@ export default async function DashboardLayout({
     throw err;
   }
 
+  // Decimals the user wants to see in quantities (display only); the default if settings can't be read.
+  const qtyDecimals = await djangoFetch<Settings>("/api/settings/", { cache: "no-store" })
+    .then((s) => s.rounding_qty)
+    .catch(() => null);
+
   const cookieStore = await cookies();
   const isDemo = isDemoToken(cookieStore.get(COOKIE_ACCESS)?.value);
   const langCookie = cookieStore.get("fintrack_lang")?.value ?? DEFAULT_LOCALE;
@@ -52,7 +57,7 @@ export default async function DashboardLayout({
   const privacy = cookieStore.get("fintrack_privacy")?.value === "1";
 
   return (
-    <Providers user={user} dictionary={dictionary} initialPrivacy={privacy}>
+    <Providers user={user} dictionary={dictionary} initialPrivacy={privacy} initialQtyDecimals={qtyDecimals}>
       {isDemo && <DemoBanner />}
       <div className="flex min-h-screen">
         <Sidebar />

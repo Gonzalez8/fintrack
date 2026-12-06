@@ -147,9 +147,23 @@ def _decimal(value: str | None, field: str) -> str | None:
     if value is None or value == "":
         return None
     try:
-        return str(Decimal(str(value).replace(",", ".")))
+        number = Decimal(str(value).replace(",", "."))
     except InvalidOperation as exc:
         raise ToolError(f'"{field}" must be a number, got {value!r}.') from exc
+    if not number.is_finite():
+        raise ToolError(f'"{field}" must be a number, got {value!r}.')
+    return format(number, "f")  # plain notation: 0.00000001, never 1E-8
+
+
+QTY_DECIMALS = 8  # Fintrack stores quantities with up to 8 decimals (1 satoshi = 0.00000001 BTC)
+
+
+def _quantity(value: str | None, field: str) -> str | None:
+    """Like _decimal, but refuses more decimals than Fintrack stores instead of letting it round."""
+    result = _decimal(value, field)
+    if result is not None and -Decimal(result).normalize().as_tuple().exponent > QTY_DECIMALS:
+        raise ToolError(f'"{field}" has more than {QTY_DECIMALS} decimals ({value!r}); Fintrack stores up to 8.')
+    return result
 
 
 def _today() -> str:
@@ -202,6 +216,9 @@ Apply = Annotated[
 RecordId = Annotated[str, Field(pattern=r"^[0-9a-fA-F-]{36}$", description="Id of the record (from the list tools).")]
 Edit = Annotated[str | None, Field(description="New value; omit to keep it.")]
 EditClearable = Annotated[str | None, Field(description='New value; omit to keep it, "" clears it.')]
+EditQuantity = Annotated[
+    str | None, Field(description='New quantity, up to 8 decimals (e.g. "0.0124615"); omit to keep it.')
+]
 EditDate = Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="New date, YYYY-MM-DD.")]
 
 CHANGE_MODELS = {
@@ -386,7 +403,9 @@ def create_server(client: FintrackClient) -> MCPServer:
     @mcp.tool(annotations=READ)
     async def fintrack_simulate_sale(
         asset: AssetRef,
-        quantity: Annotated[str, Field(description="Shares to sell, e.g. '10' or '2.5'.")],
+        quantity: Annotated[
+            str, Field(description="Shares to sell, up to 8 decimals, e.g. '10', '2.5' or '0.0124615'.")
+        ],
         price: Annotated[str | None, Field(description="Sale price per share; default the current price.")] = None,
         commission: Annotated[str | None, Field(description="Sale commission in the asset's currency.")] = None,
     ) -> dict[str, Any]:
@@ -395,7 +414,7 @@ def create_server(client: FintrackClient) -> MCPServer:
         income tax this sale adds to the year (savings scale, counting this year's realized gains, dividends and
         interests; ignores losses carried over) and flags the two-month rule when the sale is a loss."""
         a = await resolve_asset(asset)
-        params = {"asset_id": a["id"], "quantity": _decimal(quantity, "quantity")}
+        params = {"asset_id": a["id"], "quantity": _quantity(quantity, "quantity")}
         if price is not None:
             params["price"] = _decimal(price, "price")
         if commission is not None:
@@ -821,7 +840,9 @@ def create_server(client: FintrackClient) -> MCPServer:
         asset: AssetRef,
         account: AccountRef,
         date: DateStr,
-        quantity: Annotated[str, Field(description='Shares, e.g. "1.271132".')],
+        quantity: Annotated[
+            str, Field(description='Shares or units, up to 8 decimals (crypto), e.g. "1.271132" or "0.0124615".')
+        ],
         price: Annotated[str | None, Field(description="Price per share; optional for GIFT.")] = None,
         commission: Money = "0",
         tax: Money = "0",
@@ -834,7 +855,7 @@ def create_server(client: FintrackClient) -> MCPServer:
             "asset": a["id"],
             "account": acc["id"],
             "date": date,
-            "quantity": _decimal(quantity, "quantity"),
+            "quantity": _quantity(quantity, "quantity"),
             "price": _decimal(price, "price"),
             "commission": _decimal(commission, "commission") or "0",
             "tax": _decimal(tax, "tax") or "0",
@@ -859,7 +880,9 @@ def create_server(client: FintrackClient) -> MCPServer:
         net: Annotated[
             str | None, Field(description="Net received; defaults to gross − tax − domestic_tax − commission.")
         ] = None,
-        shares: Annotated[str | None, Field(description="Shares that received the dividend.")] = None,
+        shares: Annotated[
+            str | None, Field(description="Shares that received the dividend (up to 8 decimals).")
+        ] = None,
         allow_duplicate: AllowDuplicate = False,
     ) -> dict[str, Any]:
         """Record a dividend payment. Confirm the details with the user before calling. Does not create it when the
@@ -887,7 +910,7 @@ def create_server(client: FintrackClient) -> MCPServer:
             "domestic_tax": str(dt),
             "commission": str(c),
             "net": _decimal(net, "net") or str(g - t - dt - c),
-            "shares": _decimal(shares, "shares"),
+            "shares": _quantity(shares, "shares"),
         }
         return await call("post", "dividends/", json=payload)
 
@@ -1011,7 +1034,7 @@ def create_server(client: FintrackClient) -> MCPServer:
             "net": _decimal(net, "net") or str(g - t - dt - c),
         }
         if shares:
-            body["shares"] = _decimal(shares, "shares")
+            body["shares"] = _quantity(shares, "shares")
         else:
             draft = await call("get", f"dividend-suggestions/{draft_id}/")
             body["shares"] = draft["shares"]
@@ -1309,7 +1332,7 @@ def create_server(client: FintrackClient) -> MCPServer:
         type: Annotated[Literal["BUY", "SELL", "GIFT"] | None, Field(description="BUY, SELL or GIFT.")] = None,
         asset: Annotated[str | None, Field(description="Move it to another asset (ticker, name or id).")] = None,
         account: Annotated[str | None, Field(description="Move it to another account (name or id).")] = None,
-        quantity: Edit = None,
+        quantity: EditQuantity = None,
         price: EditClearable = None,
         commission: Edit = None,
         tax: Edit = None,
@@ -1330,6 +1353,8 @@ def create_server(client: FintrackClient) -> MCPServer:
             proposed["asset"] = (await resolve_asset(asset))["id"]
         if account is not None:
             proposed["account"] = (await resolve_account(account))["id"]
+        if quantity is not None:
+            _quantity(quantity, "quantity")
         _money_edit(proposed, "quantity", quantity)
         _money_edit(proposed, "price", price, clearable=True)
         _money_edit(proposed, "commission", commission)

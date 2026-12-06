@@ -340,7 +340,8 @@ export function SettingsContent() {
                 <Input type="number" value={current.rounding_money ?? 2} onChange={(e) => setForm((f) => ({ ...f, rounding_money: parseInt(e.target.value) }))} />
               </Field>
               <Field label={t("settings.quantityDecimals")}>
-                <Input type="number" value={current.rounding_qty ?? 6} onChange={(e) => setForm((f) => ({ ...f, rounding_qty: parseInt(e.target.value) }))} />
+                <Input type="number" min={0} max={8} value={current.rounding_qty ?? 8} onChange={(e) => setForm((f) => ({ ...f, rounding_qty: parseInt(e.target.value) }))} />
+                <p className="text-xs text-muted-foreground">{t("settings.quantityDecimalsHelp")}</p>
               </Field>
               <Field label={t("settings.taxCountry")}>
                 <Select

@@ -11,7 +11,7 @@ import { useReturns } from "@/components/app/returns-details";
 import { SaleSimulatorDialog } from "@/components/app/sale-simulator-dialog";
 import { useTranslations } from "@/i18n/use-translations";
 import { describeSplit } from "@/lib/splits";
-import { formatDate, formatMoney, formatPct, moneyColor } from "@/lib/utils";
+import { formatDate, formatMoney, formatPct, formatQty, moneyColor } from "@/lib/utils";
 import type { Position } from "@/types";
 
 const PriceChart = dynamic(
@@ -107,7 +107,7 @@ export function PositionDetailDialog({ position, onClose }: { position: Position
               {showHint && annual?.xirr_pct != null && <p className="text-xs text-muted-foreground">{hint}</p>}
               <dl className="grid grid-cols-3 gap-x-3 gap-y-1">
                 {[
-                  [t("portfolio.quantity"), parseFloat(position.quantity).toFixed(4)],
+                  [t("portfolio.quantity"), formatQty(position.quantity)],
                   [t("portfolio.avgCost"), formatMoney(position.avg_cost, position.currency)],
                   [t("portfolio.weight"), `${parseFloat(position.weight).toFixed(1)}%`],
                   [t("portfolio.cost"), formatMoney(position.cost_basis, position.currency)],

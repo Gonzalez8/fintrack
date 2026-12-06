@@ -29,7 +29,7 @@ const RVEvolutionChart = dynamic(
   () => import("@/components/app/rv-evolution-chart").then((m) => ({ default: m.RVEvolutionChart })),
   { ssr: false },
 );
-import { formatMoney, moneyColor } from "@/lib/utils";
+import { formatMoney, formatQty, moneyColor } from "@/lib/utils";
 import { ASSET_TYPE_BADGE_COLORS } from "@/lib/constants";
 import type { PortfolioData, Position } from "@/types";
 import { useTranslations } from "@/i18n/use-translations";
@@ -106,7 +106,7 @@ export function PortfolioContent() {
       className: "text-right",
       render: (p) => (
         <span className="font-mono text-sm tabular-nums">
-          {parseFloat(p.quantity).toFixed(4)}
+          {formatQty(p.quantity)}
         </span>
       ),
     },
@@ -276,7 +276,7 @@ export function PortfolioContent() {
                         {formatMoney(p.cost_basis)}
                       </span>
                     </span>
-                    <span>{parseFloat(p.quantity).toFixed(4)} uds.</span>
+                    <span>{formatQty(p.quantity)} uds.</span>
                   </div>
 
                   <div className="flex items-center gap-2">

@@ -41,15 +41,30 @@ export function formatPct(value: string | number | null | undefined): string {
   return `${num >= 0 ? "+" : ""}${num.toFixed(2)}%`;
 }
 
+/** Most decimals a quantity can have (Transaction.quantity stores 8: 1 satoshi = 0.00000001 BTC). */
+export const MAX_QTY_DECIMALS = 8;
+
+// Global flag readable by formatQty (non-hook utility), from the user's `rounding_qty` setting.
+let _qtyDecimals = MAX_QTY_DECIMALS;
+
+export function setQtyDecimals(decimals: number | null | undefined): void {
+  _qtyDecimals =
+    decimals == null || isNaN(decimals) ? MAX_QTY_DECIMALS : Math.min(Math.max(Math.trunc(decimals), 0), MAX_QTY_DECIMALS);
+}
+
+export function getQtyDecimals(): number {
+  return _qtyDecimals;
+}
+
 /**
- * Format a quantity (shares, units) respecting up to 6 decimal places.
- * Trailing zeros are trimmed automatically by toLocaleString.
+ * Format a quantity (shares, units) with at most the user's `rounding_qty` decimals (8 by default).
+ * Display only: the stored and computed quantity stays exact. Trailing zeros are trimmed.
  */
-export function formatQty(value: string | number | null | undefined): string {
+export function formatQty(value: string | number | null | undefined, maxDecimals = _qtyDecimals): string {
   if (value == null || value === "") return "—";
   const num = typeof value === "string" ? parseFloat(value) : value;
   if (isNaN(num)) return "—";
-  return num.toLocaleString("es-ES", { maximumFractionDigits: 6 });
+  return num.toLocaleString("es-ES", { maximumFractionDigits: maxDecimals });
 }
 
 /**

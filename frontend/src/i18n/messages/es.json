@@ -696,6 +696,7 @@
   "settings.marketPrice": "Precio mercado",
   "settings.moneyDecimals": "Decimales dinero",
   "settings.quantityDecimals": "Decimales cantidad",
+  "settings.quantityDecimalsHelp": "Cuántos decimales ves en las cantidades (máx. 8). Solo cambia lo que se muestra: se guarda y se calcula con la cantidad exacta.",
   "settings.taxCountry": "Residencia fiscal",
   "settings.taxCountryHelp": "Tu país de residencia fiscal. El asistente de declaración (Modo Renta) solo está disponible para España por ahora; los marcados con ✓ tienen adaptador.",
   "settings.priceUpdateFreq": "Actualizar precios cada",

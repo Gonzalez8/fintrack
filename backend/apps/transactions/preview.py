@@ -84,7 +84,7 @@ def _compare(before, after, assets):
                     and not (old and Decimal(old["oversell_quantity"]) > 0)
                 ):
                     warnings.append(
-                        f"{asset.name}: the sale of {new['date']} would sell {new['oversell_quantity']} shares more "
+                        f"{asset.name}: the sale of {new['date']} would sell {format(Decimal(new['oversell_quantity']).normalize(), 'f')} shares more "
                         f"than were held ({before[label]['method']})."
                     )
             entry["methods"][label] = {

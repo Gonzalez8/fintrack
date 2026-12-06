@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import { createContext, useContext, useState } from "react";
 import { DictionaryContext } from "@/i18n/use-translations";
 import { PrivacyProvider } from "@/lib/privacy";
+import { QtyDecimalsProvider } from "@/lib/qty-decimals";
 import type { User } from "@/types";
 
 // ── React Query ──────────────────────────────────────────────────
@@ -45,12 +46,15 @@ export function Providers({
   user,
   dictionary,
   initialPrivacy = false,
+  initialQtyDecimals,
 }: {
   children: React.ReactNode;
   user: User;
   dictionary: Record<string, string>;
   /** Privacy mode from the cookie, read on the server */
   initialPrivacy?: boolean;
+  /** `rounding_qty` from the settings, read on the server */
+  initialQtyDecimals?: number | null;
 }) {
   const [queryClient] = useState(getQueryClient);
 
@@ -60,7 +64,7 @@ export function Providers({
         <UserContext value={user}>
           <DictionaryContext value={dictionary}>
             <PrivacyProvider initial={initialPrivacy}>
-              {children}
+              <QtyDecimalsProvider initial={initialQtyDecimals}>{children}</QtyDecimalsProvider>
             </PrivacyProvider>
           </DictionaryContext>
         </UserContext>

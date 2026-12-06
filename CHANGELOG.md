@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.33.0] - 2026-12-06
+
+### Added
+
+- **Quantities with up to 8 decimals.** Operations, dividend shares and split ratios now keep up to 8 decimals (1 satoshi = 0.00000001 BTC), so crypto buys such as 0.0124615 BTC are accepted from the web, the API and the AI assistant. A 9-decimal quantity is refused with a clear error. (#157)
+
+### Changed
+
+- **Quantities are never rounded in calculations.** Positions, average cost, gains, splits and market value use the exact quantity. API, MCP and CSV exports always return quantities in plain notation (`0.00000001`, never `1E-8`). (#157)
+- **Settings → Quantity decimals is display only** (0–8, default 8): it sets how many decimals the screens show and never changes a stored or computed figure. Settings still on the old default (6) move to 8. Portfolio, position detail and Fiscal sales no longer cut quantities to 4 decimals. (#157)
+
+### Fixed
+
+- **Leftovers of non-integer splits** (less than half a satoshi) no longer count as an open position in the portfolio, the history rebuild, the sale simulator or loss harvesting; the simulator sells the whole position when given the 8-decimal total shown. (#157)
+- **AI assistant:** quantities are sent in plain notation and trailing zeros do not count as decimals; editing a dividend's shares is validated too. (#157)
+
+### Migration notes
+
+- **Back up the database before updating.** `docker compose exec db pg_dump -U <user> -Fc <db> > fintrack-before-v2.33.dump`
+- `transactions.0014_qty_8_decimals` widens `quantity`, `Dividend.shares`, `DividendSuggestion.shares` (numeric 20,6 → 22,8) and `StockSplit.ratio_from`/`ratio_to` (12,6 → 14,8). Existing values are kept exactly; the integer digits allowed do not change.
+- `assets.0010_qty_8_decimals`: `rounding_qty` defaults to 8 (max 8); settings at 6 or above 8 move to 8.
+
 ## [2.32.0] - 2026-12-05
 
 ### Added

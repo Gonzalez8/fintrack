@@ -1,3 +1,4 @@
+import math
 from decimal import Decimal, InvalidOperation
 
 from django.core.cache import cache as django_cache
@@ -71,19 +72,20 @@ class AssetViewSet(OwnedByUserMixin, viewsets.ModelViewSet):
         except Exception as e:
             return Response({"detail": str(e)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        if hist.empty:
-            return Response([])
-
-        data = [
-            {
-                "time": date.strftime("%Y-%m-%d"),
-                "open": round(float(row["Open"]), 6),
-                "high": round(float(row["High"]), 6),
-                "low": round(float(row["Low"]), 6),
-                "close": round(float(row["Close"]), 6),
-            }
-            for date, row in hist.iterrows()
-        ]
+        data = []
+        for date, row in hist.iterrows():
+            close = float(row["Close"])
+            # Yahoo sometimes returns a day without prices (NaN), usually the last one on Xetra ETFs; NaN is not
+            # valid JSON, so the whole response failed and the chart stayed empty. Skip days without a close and
+            # fall back to the close for a missing open/high/low.
+            if not math.isfinite(close):
+                continue
+            bar = {"time": date.strftime("%Y-%m-%d")}
+            for key, col in (("open", "Open"), ("high", "High"), ("low", "Low")):
+                value = float(row[col])
+                bar[key] = round(value if math.isfinite(value) else close, 6)
+            bar["close"] = round(close, 6)
+            data.append(bar)
         django_cache.set(cache_key, data, 3600)
         return Response(data)
 

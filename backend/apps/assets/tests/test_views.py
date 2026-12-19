@@ -200,3 +200,48 @@ class TestAssetUniqueness:
         Asset.objects.create(owner=other, name="Theirs", ticker="ZZZ")
         resp = client.post("/api/assets/", {"name": "Mine", "ticker": "ZZZ"}, format="json")
         assert resp.status_code == 201
+
+
+class TestPriceHistory:
+    def _history(self, rows):
+        import pandas as pd
+
+        index = pd.DatetimeIndex([r[0] for r in rows], tz="Europe/Berlin")
+        cols = ["Open", "High", "Low", "Close"]
+        return pd.DataFrame([r[1:] for r in rows], index=index, columns=cols)
+
+    def test_skips_days_without_prices(self, client, asset):
+        """Yahoo returns the last Xetra day as NaN: the chart must still get the other days as valid JSON."""
+        from unittest.mock import patch
+
+        from django.core.cache import cache
+
+        cache.clear()
+        nan = float("nan")
+        hist = self._history(
+            [
+                ("2026-12-16", 10.0, 11.0, 9.0, 10.5),
+                ("2026-12-17", nan, nan, nan, 10.7),
+                ("2026-12-18", nan, nan, nan, nan),
+            ]
+        )
+        with patch("yfinance.Ticker") as ticker:
+            ticker.return_value.history.return_value = hist
+            resp = client.get(f"/api/assets/{asset.id}/price-history/?period=1mo")
+        assert resp.status_code == 200
+        assert resp.json() == [
+            {"time": "2026-12-16", "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.5},
+            {"time": "2026-12-17", "open": 10.7, "high": 10.7, "low": 10.7, "close": 10.7},
+        ]
+
+    def test_empty_history(self, client, asset):
+        from unittest.mock import patch
+
+        from django.core.cache import cache
+
+        cache.clear()
+        with patch("yfinance.Ticker") as ticker:
+            ticker.return_value.history.return_value = self._history([])
+            resp = client.get(f"/api/assets/{asset.id}/price-history/")
+        assert resp.status_code == 200
+        assert resp.json() == []

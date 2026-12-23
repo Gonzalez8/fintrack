@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.34.0] - 2026-12-23
+
+### Added
+
+- **Agent folder kit (`fintrack-agent-kit.zip`).** A folder to use Fintrack from the agent you already pay for — Claude Code (also from the Claude app through Remote Control), Gemini CLI or Codex — with your own account or subscription, no extra service or API key: shared instructions (`AGENTS.md`), the advisor skill and the Fintrack MCP configured for each agent and pinned to the release. Fill in `.env` and start your agent inside the folder. (#159)
+- **Scheduled notices (optional).** Ask the agent ("avísame los lunes a las 8 si algo se mueve más de un 3 %") and it writes the task in `automations.md`; `notices.py`, run by cron, starts the agent headless with a **read-only** token when a task is due and stays quiet when there is nothing to tell. By default the notice waits in `.notices/inbox.md` and the agent tells you at the start of your next conversation, with no external service; `NOTICES_PING=telegram` adds a Telegram ping with only the task's name, and `NOTICES_DELIVERY=telegram` sends the whole notice. (#159)
+- **Telegram as your chat (optional).** Guide to talk to Claude Code from Telegram with its official plugin, notices in the same chat. (#159)
+- **Shared working memory.** The advisor keeps `MEMORY.md` next to your profile and plan — how you want it to work, open threads, recent context — so a new conversation, another agent or a scheduled notice knows what was left open. (#159)
+
+### Changed
+
+- **Advisor files have English names:** `PROFILE.md` and `FINANCIAL-PLAN.md`, written in your language. Existing `PERFIL.md` and `PLAN-FINANCIERO.md` keep working where they are and are never renamed; the templates are now in English. Update `fintrack-advisor.zip` to get it. (#159)
+
 ## [2.33.1] - 2026-12-19
 
 ### Fixed

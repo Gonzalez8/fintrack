@@ -15,8 +15,8 @@ fintrack-agent/
   .agents/skills/fintrack-advisor/  the skill (Gemini CLI, Codex)
   .claude/skills/fintrack-advisor/  the same skill (Claude Code)
   automatizaciones.md               scheduled notices, managed by the agent when you ask
-  avisos.py                         runs the notices that are due (cron) and sends them by Telegram
-  .env.example                      Fintrack URL and tokens, Telegram bot
+  avisos.py                         runs the notices that are due (cron) and delivers them
+  .env.example                      Fintrack URL and tokens, where notices go
   .gitignore                        keeps .env and your personal files out of git
 ```
 
@@ -41,6 +41,32 @@ are plain Markdown: any agent reads them, and switching agents keeps them.
 | Codex | `codex` | Trust the project so `.codex/config.toml` loads; `/mcp` lists `fintrack` |
 
 5. Ask something like "¿cómo va mi cartera?" — the agent should answer with your real figures.
+
+### From your phone (Claude app)
+
+Claude Code's Remote Control lets you talk to the agent from the Claude app while it runs on your computer or server.
+Run `claude` once in the folder to approve the `fintrack` server, then start `claude remote-control` **in the
+folder**, with `.env` loaded. On a server, as a service: `WorkingDirectory=/path/to/fintrack-agent` and
+`EnvironmentFile=/path/to/fintrack-agent/.env`. Every session you open from the app starts in the folder, so it reads
+`AGENTS.md`, your profile and plan, and any pending notices.
+
+### Already have a folder?
+
+If you already run your agent in a folder with `PERFIL.md`, `PLAN-FINANCIERO.md` and the skill, you don't need to
+start over: copy the kit's files into it except `CLAUDE.md`, and add the line `@AGENTS.md` to your own `CLAUDE.md`
+(keep the rest of it). Your profile and plan are used as they are. If you registered the MCP with `claude mcp add`,
+keep it for conversation; the notices use the folder's `.mcp.json`, which takes the token from `.env`.
+
+### Day to day
+
+Talk to it as you would to an advisor who can see your Fintrack:
+
+- "¿Cómo va mi cartera?", "¿cuánto he ahorrado este año?", "¿me conviene vender X antes de fin de año?"
+- "Me ha pagado dividendo Y: 12,40 € netos" → it shows what it will record and saves it after your yes (only with a
+  read-and-write token).
+- "Avísame los lunes a las 8 si algo se mueve más de un 3 %", "¿qué avisos tengo?", "pausa el resumen de la mañana"
+  → it edits `automatizaciones.md` (layer 2 below).
+- "¿Qué hay nuevo?" → it tells you the notices waiting in the inbox.
 
 ## Three layers, all but the first optional
 

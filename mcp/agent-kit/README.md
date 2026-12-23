@@ -42,33 +42,95 @@ are plain Markdown: any agent reads them, and switching agents keeps them.
 
 5. Ask something like "¿cómo va mi cartera?" — the agent should answer with your real figures.
 
-## Scheduled notices by Telegram (optional)
+## Three layers, all but the first optional
+
+| Layer | What | Needs |
+|---|---|---|
+| 1. Base | This folder: talk to your agent about your money (terminal, Claude app with Remote Control, Gemini CLI, Codex) | Setup above |
+| 2. Scheduled notices | The agent checks things on its own at the times you choose | A read-only token and one cron line |
+| 3. Telegram as your chat | Talk to Claude Code from Telegram, notices in the same chat | Claude Code's Telegram plugin, always running |
+
+Skip what you don't want: without the cron line there are no notices; without layer 3 Telegram is never used.
+
+## Scheduled notices (optional)
 
 Ask the agent things like "avísame los lunes y martes a las 8 de cómo va la cartera, solo si algo se mueve más de un
 3 %". It writes the task in `automatizaciones.md` (one section per task: when, what to do, when to stay quiet,
-active or paused) and `avisos.py` does the rest: cron runs it every few minutes, and when a task is due it starts
-your agent without a screen (`claude -p`, `gemini -p` or `codex exec`) and sends the answer by Telegram — or nothing,
-when the agent says there is nothing to tell. To change a notice, tell the agent ("solo los lunes", "pausa el
-resumen"); you never edit the script.
+active or paused). Cron runs `avisos.py` every few minutes; when a task is due it starts your agent without a screen
+(`claude -p`, `gemini -p` or `codex exec`) and delivers the answer — or nothing, when the agent says there is nothing
+to tell. To change a notice, tell the agent ("solo los lunes", "pausa el resumen"); you never edit the script.
+
+**Where notices go** (`AVISOS_ENTREGA` in `.env`):
+
+| Mode | What happens | External service |
+|---|---|---|
+| `bandeja` (default) | Saved in `.avisos/bandeja.md`; the agent tells you at the start of your next conversation, wherever you talk to it | None |
+| `bandeja` + `AVISOS_PING=telegram` | Same, plus a short Telegram message without figures ("«Resumen» listo") | Telegram (no figures) |
+| `telegram` | The whole notice by Telegram, kept in `.avisos/historial.md` so the agent knows what you reply to | Telegram |
+
+Setup:
 
 1. **Read-only token.** Create a second token in Fintrack, *read only*, and put it in `FINTRACK_TOKEN_READ`. Scheduled
    runs only get this one, so Fintrack refuses any write they attempt: nobody is there to confirm. Anything worth
-   recording comes to you in the message, and you record it later talking to the agent.
-2. **Telegram bot.** Create one with [@BotFather](https://t.me/BotFather), put its token in `TELEGRAM_BOT_TOKEN`,
-   send it any message and run `python3 avisos.py --telegram-chat` to get your `TELEGRAM_CHAT_ID`.
+   recording reaches you in the notice, and you record it later talking to the agent.
+2. **Telegram (only for the ping or `telegram`).** With layer 3 nothing else is needed: the bot and your chat are read
+   from the plugin's configuration. Otherwise create a bot with [@BotFather](https://t.me/BotFather), put its token in
+   `TELEGRAM_BOT_TOKEN`, write to it and run `python3 avisos.py --telegram-chat` to get `TELEGRAM_CHAT_ID`.
 3. **Try it.** `python3 avisos.py --listar` checks `automatizaciones.md`; `python3 avisos.py --ahora "Resumen de la
-   mañana" --en-seco` runs that task now and prints the answer instead of sending it.
+   mañana" --en-seco` runs that task now and prints the answer instead of delivering it.
 4. **Cron** (`crontab -e`, on the machine where the folder lives and your agent is logged in):
    ```
    */5 * * * * cd /path/to/fintrack-agent && python3 avisos.py
    ```
+   On a small server, cap its memory: `systemd-run --user --scope -p MemoryMax=600M python3 avisos.py` (or run
+   cron as root with `systemd-run --scope …`).
 
 How it behaves: a task missed while the machine was off runs once when it comes back, only within two hours of its
-time; a failing task is reported once, not on every run; at most `AVISOS_MAX_DIA` messages a day (5 by default);
+time; a failing task is reported once, not on every run; at most `AVISOS_MAX_DIA` notices a day (5 by default);
 everything is logged in `.avisos/registro.log`. `AVISOS_AGENTE` picks the agent (`claude` by default). With Claude
-Code the run only loads the folder's MCP and only reading tools; Gemini CLI runs with `--approval-mode yolo`
-restricted to the `fintrack` server, and Codex in its read-only sandbox — both untested so far. Each scheduled run
-uses your agent's plan like any other request.
+Code the run only loads the folder's `.mcp.json` — or `AVISOS_MCP_CONFIG` if you registered the MCP with
+`claude mcp add` — and only reading tools; Gemini CLI runs with `--approval-mode yolo` restricted to the `fintrack`
+server, and Codex in its read-only sandbox — both untested so far. Each run uses your agent's plan like any other
+request.
+
+## Telegram as your chat (optional, Claude Code)
+
+One Telegram chat to talk to your agent and receive its notices. It uses Claude Code's official
+[Telegram plugin](https://github.com/anthropics/claude-plugins-official/tree/main/external_plugins/telegram) (research
+preview): PDFs and photos you share reach the agent, permission prompts arrive as messages, and the conversation is a
+single long session that Claude Code compacts by itself. You lose the Claude app's richer view (tables, tool calls,
+model picker) while you use Telegram; Remote Control keeps working alongside if you want both. Your finances then go
+through Telegram's servers (bot chats are not end-to-end encrypted).
+
+1. Install [Bun](https://bun.sh) (the plugin runs on it) and create a bot with [@BotFather](https://t.me/BotFather).
+2. In this folder run `claude`, then `/plugin install telegram@claude-plugins-official` and
+   `/telegram:configure <bot token>`.
+3. Keep a session running with the channel. It needs a terminal, hence tmux; as a systemd service:
+   ```ini
+   # /etc/systemd/system/fintrack-telegram.service
+   [Unit]
+   Description=Fintrack agent on Telegram (Claude Code)
+   After=network-online.target
+
+   [Service]
+   Type=forking
+   WorkingDirectory=/path/to/fintrack-agent
+   EnvironmentFile=/path/to/fintrack-agent/.env
+   # --continue resumes the same conversation after a restart (the first time there is none to resume)
+   ExecStart=/usr/bin/tmux new-session -d -s fintrack-telegram "claude --continue --channels plugin:telegram@claude-plugins-official || claude --channels plugin:telegram@claude-plugins-official"
+   ExecStop=/usr/bin/tmux kill-session -t fintrack-telegram
+   MemoryMax=700M
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   `systemctl enable --now fintrack-telegram`; `tmux attach -t fintrack-telegram` shows the session.
+4. Write to the bot: it answers with a pairing code. In the session (`tmux attach`) run `/telegram:access pair <code>`
+   and then `/telegram:access policy allowlist` so nobody else can reach it.
+5. For notices in the same chat set `AVISOS_ENTREGA=telegram`. Only one program may *read* a bot's messages: the
+   plugin does; `avisos.py` only sends, so they don't clash (don't run `--telegram-chat` while the plugin runs).
+
+To go back, stop the service and set `AVISOS_ENTREGA=bandeja`: files, profile, plan and notices stay the same.
 
 ## Notes
 

@@ -44,8 +44,8 @@ agent-specific notes in that agent's own file, never here.
 ## Scheduled notices (`automatizaciones.md`)
 
 The user asks for proactive messages in conversation ("avísame los lunes y martes a las 8…"). You keep them in
-`automatizaciones.md`; `avisos.py`, run by cron, starts you without a screen when one is due, with a read-only
-Fintrack token, and sends your answer by Telegram.
+`automatizaciones.md`; `avisos.py`, run by cron, starts an agent without a screen when one is due, with a read-only
+Fintrack token, and delivers the answer as `.env` says (`AVISOS_ENTREGA`).
 
 - One `## Name` section per task with the lines `- Cuándo:`, `- Qué hacer:`, `- Cuándo callar:` and `- Estado:`
   (`activa` or `pausa`). The comment at the top of the file shows the formats `Cuándo` accepts.
@@ -53,5 +53,10 @@ Fintrack token, and sends your answer by Telegram.
   task that exists; "no me avises más" pauses it and asks whether to delete it. Deleting needs a yes.
 - Say in one line what you changed, then check the file with `python3 avisos.py --listar` and fix what it reports.
   The user can try a task with `python3 avisos.py --ahora "<name>" --en-seco`.
+- **Inbox.** At the start of a conversation, and whenever the user asks what is new, read `.avisos/bandeja.md`. If it
+  has entries, tell them first (briefly, newest last), then move them to the end of `.avisos/historial.md` and leave
+  the inbox empty. With Telegram delivery the notices go straight to the user and only reach `historial.md`.
+- **Replies to a notice.** When the user refers to a notice ("¿y por qué ha caído?"), read `.avisos/historial.md`:
+  the notices were written by another run, so they are not in your conversation.
 - When a prompt says it is a scheduled task, follow its rules: read only, and answer exactly `NADA` when there is
   nothing to tell.

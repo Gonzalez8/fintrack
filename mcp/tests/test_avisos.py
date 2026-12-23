@@ -201,6 +201,7 @@ def run(tmp_path, monkeypatch):
     monkeypatch.setattr(avisos, "HERE", tmp_path)
     (tmp_path / ".env").write_text(
         "FINTRACK_TOKEN=ft_write\nFINTRACK_TOKEN_READ=ft_read\nTELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=1\n"
+        "AVISOS_ENTREGA=telegram\n"
     )
     calls = {"agent": [], "sent": [], "answer": "Nvidia ha subido un 5 %"}
 
@@ -221,7 +222,17 @@ def run(tmp_path, monkeypatch):
             return cls.current
 
     monkeypatch.setattr(avisos, "datetime", Clock)
-    for k in ("FINTRACK_TOKEN", "FINTRACK_TOKEN_READ", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "AVISOS_MAX_DIA"):
+    for k in (
+        "FINTRACK_TOKEN",
+        "FINTRACK_TOKEN_READ",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+        "TELEGRAM_STATE_DIR",
+        "AVISOS_MAX_DIA",
+        "AVISOS_ENTREGA",
+        "AVISOS_PING",
+        "AVISOS_MCP_CONFIG",
+    ):
         monkeypatch.delenv(k, raising=False)
 
     def go(tasks_md, at=None, args=()):
@@ -264,7 +275,7 @@ def test_error_is_reported_once(run):
     run(ACTIVE)
     run(ACTIVE, at=datetime(2026, 12, 28, 8, 0))
     assert len(run.calls["sent"]) == 1
-    assert "no se pudo ejecutar" in run.calls["sent"][0]
+    assert "No se pudo ejecutar" in run.calls["sent"][0]
     run.calls["answer"] = "ya va"
     run(ACTIVE, at=datetime(2027, 1, 4, 8, 0))
     assert run.calls["sent"][-1] == "ya va"
@@ -289,3 +300,85 @@ def test_listar_flags_errors(run, capsys):
     assert run(bad, args=["--listar"]) == 1
     out = capsys.readouterr()
     assert "Resumen" in out.out and "Rota" in out.err
+
+
+# --- Delivery: inbox (default) or Telegram ---
+
+
+def _env_without_telegram(run, extra=""):
+    (run.dir / ".env").write_text("FINTRACK_TOKEN_READ=ft_read\n" + extra)
+
+
+def test_inbox_by_default_without_telegram(run):
+    _env_without_telegram(run)
+    run(ACTIVE)
+    assert run.calls["sent"] == []
+    inbox = (run.dir / ".avisos" / "bandeja.md").read_text()
+    assert "## 2026-12-21 08:00 · Resumen" in inbox
+    assert "Nvidia ha subido un 5 %" in inbox
+    assert "a la bandeja" in (run.dir / ".avisos" / "registro.log").read_text()
+
+
+def test_inbox_keeps_every_pending_notice(run):
+    _env_without_telegram(run)
+    run(ACTIVE)
+    run.calls["answer"] = "segundo"
+    run(ACTIVE, at=datetime(2026, 12, 28, 8, 0))
+    inbox = (run.dir / ".avisos" / "bandeja.md").read_text()
+    assert inbox.count("## ") == 2 and inbox.index("Nvidia") < inbox.index("segundo")
+
+
+def test_inbox_with_ping_sends_no_figures(run):
+    _env_without_telegram(run, "AVISOS_PING=telegram\nTELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=1\n")
+    run(ACTIVE)
+    assert run.calls["sent"] == ["«Resumen» listo. Pregúntame en el chat."]
+    assert "Nvidia" in (run.dir / ".avisos" / "bandeja.md").read_text()
+
+
+def test_telegram_delivery_keeps_history(run):
+    run(ACTIVE)
+    assert run.calls["sent"] == ["Nvidia ha subido un 5 %"]
+    assert "Nvidia" in (run.dir / ".avisos" / "historial.md").read_text()
+    assert not (run.dir / ".avisos" / "bandeja.md").exists()
+
+
+def test_error_goes_to_the_inbox_once(run):
+    _env_without_telegram(run)
+    run.calls["answer"] = RuntimeError("sin red")
+    run(ACTIVE)
+    run(ACTIVE, at=datetime(2026, 12, 28, 8, 0))
+    inbox = (run.dir / ".avisos" / "bandeja.md").read_text()
+    assert inbox.count("(error)") == 1 and "sin red" in inbox
+
+
+def test_bad_delivery_mode_is_an_error(run):
+    _env_without_telegram(run, "AVISOS_ENTREGA=whatsapp\n")
+    run(ACTIVE)
+    assert "AVISOS_ENTREGA" in (run.dir / ".avisos" / "registro.log").read_text()
+
+
+def test_history_keeps_the_newest(tmp_path):
+    path = tmp_path / "historial.md"
+    for i in range(5):
+        avisos.append_entry(path, f"T{i}", "x", datetime(2026, 12, 21, 8, i), keep=3)
+    text = path.read_text()
+    assert "T0" not in text and "T1" not in text and "T4" in text
+
+
+def test_telegram_target_from_the_plugin(tmp_path):
+    (tmp_path / ".env").write_text("TELEGRAM_BOT_TOKEN=123:abc\n")
+    (tmp_path / "access.json").write_text('{"dmPolicy": "allowlist", "allowFrom": ["412587349"]}')
+    env = {"TELEGRAM_STATE_DIR": str(tmp_path), "TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": ""}
+    assert avisos.telegram_target(env) == ("123:abc", "412587349")
+
+
+def test_telegram_target_needs_a_single_chat(tmp_path):
+    (tmp_path / ".env").write_text("TELEGRAM_BOT_TOKEN=123:abc\n")
+    (tmp_path / "access.json").write_text('{"allowFrom": ["1", "2"]}')
+    with pytest.raises(RuntimeError, match="TELEGRAM_CHAT_ID"):
+        avisos.telegram_target({"TELEGRAM_STATE_DIR": str(tmp_path)})
+
+
+def test_mcp_config_override(tmp_path):
+    cmd = avisos.agent_command("claude", "hola", tmp_path / "x", tmp_path / "avisos-mcp.json")
+    assert str(tmp_path / "avisos-mcp.json") in cmd

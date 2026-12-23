@@ -2,12 +2,14 @@
 """Scheduled notices for the agent folder.
 
 Cron runs it every few minutes. It reads automatizaciones.md, starts the user's agent without a screen for each task
-whose time has come (with the READ-ONLY Fintrack token) and sends the answer by Telegram, unless the agent says there
-is nothing to tell. Standard library only.
+whose time has come (with the READ-ONLY Fintrack token) and delivers the answer, unless the agent says there is
+nothing to tell. AVISOS_ENTREGA picks where: "bandeja" (default) leaves it in .avisos/bandeja.md for the agent to tell
+in the next conversation (AVISOS_PING=telegram adds a short Telegram ping without figures); "telegram" sends the whole
+text (Telegram used as the chat with the agent) and keeps it in .avisos/historial.md. Standard library only.
 
     python3 avisos.py                          run the tasks that are due (what cron calls)
     python3 avisos.py --listar                 check automatizaciones.md and show when each task runs
-    python3 avisos.py --ahora "Nombre"         run one task now and send it
+    python3 avisos.py --ahora "Nombre"         run one task now and deliver it
     python3 avisos.py --ahora "Nombre" --en-seco   run it now and print the answer instead of sending it
     python3 avisos.py --telegram-chat          show the chat id of whoever last wrote to the bot
 """
@@ -37,6 +39,7 @@ CATCH_UP = timedelta(hours=2)
 AGENT_TIMEOUT = 600
 TELEGRAM_LIMIT = 4000
 DEFAULT_MAX_PER_DAY = 5
+HISTORY_KEEP = 30
 AGENTS = ("claude", "gemini", "codex")
 
 DAY_WORDS = {
@@ -173,11 +176,11 @@ def is_silent(answer: str) -> bool:
     return re.sub(r"[^a-z]", "", plain(answer)) in ("", "nada")
 
 
-def agent_command(agent: str, prompt: str, last_message: Path) -> list[str]:
+def agent_command(agent: str, prompt: str, last_message: Path, mcp_config: Path | None = None) -> list[str]:
     if agent == "claude":
-        # Only the folder's MCP (whatever else the user configured), and only reading tools without asking
+        # Only this MCP config (whatever else the user registered), and only reading tools without asking
         return [
-            "claude", "-p", prompt, "--strict-mcp-config", "--mcp-config", str(HERE / ".mcp.json"),
+            "claude", "-p", prompt, "--strict-mcp-config", "--mcp-config", str(mcp_config or HERE / ".mcp.json"),
             "--allowedTools", "mcp__fintrack", "Read", "Glob", "Grep", "WebSearch", "WebFetch",
         ]  # fmt: skip
     if agent == "gemini":
@@ -190,7 +193,9 @@ def agent_command(agent: str, prompt: str, last_message: Path) -> list[str]:
 def run_agent(agent: str, prompt: str, env: dict) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         last_message = Path(tmp) / "last.txt"
-        cmd = agent_command(agent, prompt, last_message)
+        # AVISOS_MCP_CONFIG: for Claude Code users who registered the MCP with `claude mcp add` instead of .mcp.json
+        mcp_config = Path(env["AVISOS_MCP_CONFIG"]) if env.get("AVISOS_MCP_CONFIG") else None
+        cmd = agent_command(agent, prompt, last_message, mcp_config)
         try:
             result = subprocess.run(
                 cmd, cwd=HERE, env=env, capture_output=True, text=True, timeout=AGENT_TIMEOUT, stdin=subprocess.DEVNULL
@@ -227,12 +232,66 @@ def telegram(token: str, method: str, params: dict) -> dict:
     return body
 
 
-def send(env: dict, text: str) -> None:
+def telegram_plugin_dir(env: dict) -> Path:
+    """Where Claude Code's Telegram plugin keeps its bot token and allowlist."""
+    return Path(env.get("TELEGRAM_STATE_DIR") or Path.home() / ".claude/channels/telegram")
+
+
+def telegram_target(env: dict) -> tuple[str, str]:
+    """Bot token and chat from .env, else from the Telegram plugin (Telegram used as the chat with the agent)."""
     token, chat = env.get("TELEGRAM_BOT_TOKEN"), env.get("TELEGRAM_CHAT_ID")
+    plugin = telegram_plugin_dir(env)
+    if not token and (plugin / ".env").exists():
+        for line in (plugin / ".env").read_text().splitlines():
+            if line.strip().startswith("TELEGRAM_BOT_TOKEN="):
+                token = line.split("=", 1)[1].strip().strip("'\"")
+    if not chat and (plugin / "access.json").exists():
+        allowed = json.loads((plugin / "access.json").read_text()).get("allowFrom") or []
+        if len(allowed) == 1:  # a private chat's id is the user's id
+            chat = str(allowed[0])
     if not token or not chat:
         raise RuntimeError("faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en .env")
+    return token, chat
+
+
+def send(env: dict, text: str) -> None:
+    token, chat = telegram_target(env)
     for part in split_message(text):
         telegram(token, "sendMessage", {"chat_id": chat, "text": part})
+
+
+def append_entry(path: Path, title: str, text: str, now: datetime, keep: int | None = None) -> None:
+    """Adds a '## date · title' entry; with keep, only the newest entries stay."""
+    entries = re.split(r"(?m)^(?=## )", path.read_text()) if path.exists() else []
+    header = entries.pop(0) if entries and not entries[0].startswith("## ") else ""
+    entries.append(f"## {now:%Y-%m-%d %H:%M} · {title}\n\n{text.strip()}\n\n")
+    if keep is not None:
+        entries = entries[-keep:]
+    path.write_text(header + "".join(entries))
+
+
+def delivery_mode(env: dict) -> str:
+    mode = plain(env.get("AVISOS_ENTREGA", "bandeja")).strip() or "bandeja"
+    if mode not in ("bandeja", "telegram"):
+        raise RuntimeError(f"AVISOS_ENTREGA tiene que ser «bandeja» o «telegram», no «{mode}»")
+    return mode
+
+
+def deliver(task: Task, text: str, env: dict, now: datetime) -> str:
+    """Puts a notice where the user reads it: the inbox (told in the next conversation, plus an optional short
+    Telegram ping without figures) or the whole text by Telegram. Returns the outcome for the log."""
+    if delivery_mode(env) == "telegram":
+        send(env, text)
+        append_entry(STATE_DIR / "historial.md", task.name, text, now, keep=HISTORY_KEEP)
+        return "envió"
+    append_entry(STATE_DIR / "bandeja.md", task.name, text, now)
+    if plain(env.get("AVISOS_PING", "")).strip() == "telegram":
+        try:
+            send(env, f"«{task.name}» listo. Pregúntame en el chat.")
+        except Exception as e:  # noqa: BLE001 — the notice is already safe in the inbox
+            return f"a la bandeja (sin ping: {e})"
+        return "a la bandeja + ping"
+    return "a la bandeja"
 
 
 def load_env(path: Path) -> dict:
@@ -301,9 +360,8 @@ def run_task(task: Task, env: dict, state: State, now: datetime, dry_run: bool =
             if state.sent.get(today, 0) >= limit:
                 outcome = "límite"
             else:
-                send(env, answer)
+                outcome = deliver(task, answer, env, now)
                 state.sent[today] = state.sent.get(today, 0) + 1
-                outcome = "envió"
         state.failing.pop(plain(task.name), None)
     except Exception as e:  # noqa: BLE001 — any failure is logged and reported once, never retried in a loop
         outcome = f"error: {e}"
@@ -312,8 +370,12 @@ def run_task(task: Task, env: dict, state: State, now: datetime, dry_run: bool =
         elif plain(task.name) not in state.failing:
             # One message per task until it works again, not one per run
             state.failing[plain(task.name)] = now.isoformat(timespec="minutes")
+            note = f"No se pudo ejecutar ({e}). Detalles en .avisos/registro.log."
             try:
-                send(env, f"Aviso «{task.name}»: no se pudo ejecutar ({e}). Detalles en .avisos/registro.log.")
+                if delivery_mode(env) == "telegram":
+                    send(env, f"Aviso «{task.name}»: {note}")
+                else:
+                    append_entry(STATE_DIR / "bandeja.md", f"{task.name} (error)", note, now)
             except Exception:  # noqa: BLE001
                 pass
     log(f"{task.name} · {outcome}", now)

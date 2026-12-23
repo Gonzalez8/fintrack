@@ -1,0 +1,4 @@
+# Personal files: never commit them
+.env
+PERFIL.md
+PLAN-FINANCIERO.md

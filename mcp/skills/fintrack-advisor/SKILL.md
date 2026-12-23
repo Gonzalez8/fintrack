@@ -66,7 +66,7 @@ Factual questions ("how much did I save in 2025?") need neither — just answer.
 
 ### The two files
 
-Two portable Markdown files in the project root (the folder where the assistant runs, next to `CLAUDE.md`), readable by any assistant. They are the **source of truth**; an assistant's own memory only points to them and never duplicates their content. Templates are in `templates/`.
+Two portable Markdown files in the project root (the folder where the assistant runs, next to `AGENTS.md` or `CLAUDE.md`), readable by any assistant. They are the **source of truth**; an assistant's own memory only points to them and never duplicates their content. Templates are in `templates/`.
 
 | File | What it holds | Changes |
 |---|---|---|

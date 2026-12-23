@@ -155,6 +155,10 @@ Each GitHub release attaches it as `fintrack-advisor.zip`.
 
 Without the skill everything still works; the `fintrack_portfolio_analysis` prompt covers the basics.
 
+## Agent folder kit
+
+`agent-kit/` is a folder any coding agent can work in as your finance assistant, with your own account or subscription: `AGENTS.md` (shared instructions), `CLAUDE.md` (`@AGENTS.md`), this MCP configured for Claude Code (`.mcp.json`), Gemini CLI (`.gemini/settings.json`, which also makes it read `AGENTS.md` and turns skills on) and Codex (`.codex/config.toml`), `.env.example` and a `.gitignore` for `.env`, `PERFIL.md` and `PLAN-FINANCIERO.md`. `agent-kit/build.sh vX.Y.Z out.zip` pins the MCP to the tag and adds the advisor skill under `.agents/skills/` and `.claude/skills/`; each release attaches the result as `fintrack-agent-kit.zip`. Setup: [agent-kit/README.md](agent-kit/README.md).
+
 ## Privacy
 
 Whatever the assistant reads is sent to the AI provider to produce its answer. Use a read-only token unless you want it to add records, and revoke tokens you no longer use.

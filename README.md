@@ -414,6 +414,10 @@ mkdir -p ~/.claude/skills && unzip -o /tmp/fintrack-advisor.zip -d ~/.claude/ski
 
 In Claude Desktop or claude.ai, upload the same ZIP in the *Skills* section of Settings.
 
+### Agent folder kit (Claude Code, Gemini CLI, Codex)
+
+To use Fintrack from the agent you already pay for, each release also attaches **`fintrack-agent-kit.zip`**: a folder with shared instructions (`AGENTS.md`), the advisor skill in `.agents/skills/` (Gemini CLI, Codex) and `.claude/skills/` (Claude Code), the Fintrack MCP already configured for each agent (`.mcp.json`, `.gemini/settings.json`, `.codex/config.toml`, pinned to that release) and a `.gitignore` for your personal files. Unzip it, fill in `.env` with the backend URL and a token, and start your agent inside the folder — it runs with your own account or subscription, with no extra service or API key. Setup in [mcp/agent-kit/README.md](mcp/agent-kit/README.md); design in [ADR-017](docs/adr/017-agent-folder-kit.md).
+
 The assistant uses Fintrack's own engine (FIFO/LIFO/WAC, splits, tax rules), so figures match the app. It's analysis of your own data, not regulated financial advice.
 
 ### Permissions and safety

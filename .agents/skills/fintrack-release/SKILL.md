@@ -486,6 +486,13 @@ matching their Fintrack:
 gh release upload vX.Y.Z /tmp/fintrack-advisor.zip --clobber
 ```
 
+And the agent folder kit (MCP pinned to the tag, skill included):
+
+```bash
+mcp/agent-kit/build.sh vX.Y.Z /tmp/fintrack-agent-kit.zip
+gh release upload vX.Y.Z /tmp/fintrack-agent-kit.zip --clobber
+```
+
 ### 5.6 Post-Release Verification
 
 ```bash

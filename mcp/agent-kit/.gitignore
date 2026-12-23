@@ -1,0 +1,10 @@
+# Personal files: never commit them
+.env
+PROFILE.md
+FINANCIAL-PLAN.md
+MEMORY.md
+automations.md
+.notices/
+# Older names of the profile and the plan
+PERFIL.md
+PLAN-FINANCIERO.md

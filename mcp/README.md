@@ -136,13 +136,13 @@ Ready-made analyses (slash commands in Claude Code, e.g. `/mcp__fintrack__fintra
 |---|---|
 | `fintrack_monthly_review` | Savings, investments, income and pending items of a month |
 | `fintrack_payroll_review` | Salary, bonus, IRPF and year-over-year change |
-| `fintrack_portfolio_analysis` | Portfolio and per-investment review for your profile and financial plan (`PERFIL.md` / `PLAN-FINANCIERO.md` if available; asks only what is missing) |
+| `fintrack_portfolio_analysis` | Portfolio and per-investment review for your profile and financial plan (`PROFILE.md` / `FINANCIAL-PLAN.md`, or the older `PERFIL.md` / `PLAN-FINANCIERO.md`, if available; asks only what is missing) |
 
 Assets can be referenced by ticker, name or id; accounts by name or id. Write tools are marked as such so your client asks for confirmation before running them; the ones that overwrite existing values (editing an asset, a snapshot of the same account and date) are also flagged as destructive. No tool deletes anything.
 
 ## Advisor skill (optional)
 
-`skills/fintrack-advisor/` is a [skill](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) that teaches the assistant how to answer financial questions with these tools: which tool fits each question, how to identify index funds, the definitions Fintrack uses, and a portfolio-review method (concentration, overlap, costs, currency, emergency fund, savings rate, bonus dependence, Spanish tax, mortgage vs investing). **Before giving opinions or recommendations it reads your profile and financial plan** — `PERFIL.md` (who you are: age, housing, horizon, risk tolerance, emergency fund, preferences, recording rules, topics to avoid) and `PLAN-FINANCIERO.md` (goals, strategy, rules for falls, roadmap, pending items and a dated decision log), two portable Markdown files in the folder where the assistant runs. It creates them from `templates/` if missing, asks only for what is missing and keeps both updated; figures Fintrack has are always read with the tools, and the files are never stored in Fintrack or external services (add them to `.gitignore`).
+`skills/fintrack-advisor/` is a [skill](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) that teaches the assistant how to answer financial questions with these tools: which tool fits each question, how to identify index funds, the definitions Fintrack uses, and a portfolio-review method (concentration, overlap, costs, currency, emergency fund, savings rate, bonus dependence, Spanish tax, mortgage vs investing). **Before giving opinions or recommendations it reads your profile and financial plan** — `PROFILE.md` (who you are: age, housing, horizon, risk tolerance, emergency fund, preferences, recording rules, topics to avoid) and `FINANCIAL-PLAN.md` (goals, strategy, rules for falls, roadmap, open questions and a dated decision log) — and keeps a working memory in `MEMORY.md` (how you want it to work, open threads, recent context), portable Markdown files in the folder where the assistant runs, written in your language. Folders from before v2.34 keep `PERFIL.md` and `PLAN-FINANCIERO.md`, which it uses as they are. It creates the files from `templates/` if missing, asks only for what is missing and keeps them updated; figures Fintrack has are always read with the tools, and the files are never stored in Fintrack or external services (add them to `.gitignore`).
 
 Each GitHub release attaches it as `fintrack-advisor.zip`.
 
@@ -154,6 +154,10 @@ Each GitHub release attaches it as `fintrack-advisor.zip`.
 - **Claude Desktop / claude.ai**: upload `fintrack-advisor.zip` in the *Skills* section of Settings.
 
 Without the skill everything still works; the `fintrack_portfolio_analysis` prompt covers the basics.
+
+## Agent folder kit
+
+`agent-kit/` is a folder any coding agent can work in as your finance assistant, with your own account or subscription: `AGENTS.md` (shared instructions), `CLAUDE.md` (`@AGENTS.md`), this MCP configured for Claude Code (`.mcp.json`), Gemini CLI (`.gemini/settings.json`, which also makes it read `AGENTS.md` and turns skills on) and Codex (`.codex/config.toml`), `.env.example`, a `.gitignore` for the personal files, a shared working memory (`MEMORY.md`, created by the skill), and scheduled notices: `automations.md` (tasks the agent manages in conversation) and `notices.py` (standard-library Python run by cron: starts the agent headless with a **read-only** token for each due task and, unless it answers `NADA`, leaves the notice in `.notices/inbox.md` for the next conversation — optionally with a Telegram ping with only the task's name — or sends it whole by Telegram when Telegram is the user's chat through Claude Code's Telegram plugin). Every layer beyond the base is optional. `agent-kit/build.sh vX.Y.Z out.zip` pins the MCP to the tag and adds the advisor skill under `.agents/skills/` and `.claude/skills/`; each release attaches the result as `fintrack-agent-kit.zip`. Setup: [agent-kit/README.md](agent-kit/README.md).
 
 ## Privacy
 

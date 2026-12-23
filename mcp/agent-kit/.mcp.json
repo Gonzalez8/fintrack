@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "fintrack": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/Gonzalez8/fintrack@__FINTRACK_VERSION__#subdirectory=mcp",
+        "fintrack-mcp"
+      ],
+      "env": {
+        "FINTRACK_URL": "${FINTRACK_URL}",
+        "FINTRACK_TOKEN": "${FINTRACK_TOKEN}"
+      }
+    }
+  }
+}

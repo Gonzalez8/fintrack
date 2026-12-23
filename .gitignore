@@ -28,6 +28,9 @@ out/
 .vercel
 
 # Personal advisor files (fintrack-advisor skill) — never commit
+PROFILE.md
+FINANCIAL-PLAN.md
+MEMORY.md
 PERFIL.md
 PLAN-FINANCIERO.md
 
@@ -66,6 +69,8 @@ celerybeat-schedule.*
 
 # Claude Code / MCP
 .mcp.json
+# The agent kit's template holds no token (URL and token come from the environment)
+!mcp/agent-kit/.mcp.json
 .claude/worktrees/
 .playwright-mcp/
 

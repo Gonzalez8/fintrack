@@ -1,0 +1,9 @@
+# Project config for Codex: loaded once you trust this folder.
+[mcp_servers.fintrack]
+command = "uvx"
+args = [
+  "--from",
+  "git+https://github.com/Gonzalez8/fintrack@__FINTRACK_VERSION__#subdirectory=mcp",
+  "fintrack-mcp",
+]
+env_vars = ["FINTRACK_URL", "FINTRACK_TOKEN"]

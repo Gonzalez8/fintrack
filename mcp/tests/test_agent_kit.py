@@ -58,7 +58,8 @@ def test_claude_md_imports_agents_md():
 
 def test_personal_files_are_ignored():
     ignored = set((KIT / ".gitignore").read_text().split())
-    assert {".env", "PERFIL.md", "PLAN-FINANCIERO.md", "automatizaciones.md", ".avisos/"} <= ignored
+    assert {".env", "PROFILE.md", "FINANCIAL-PLAN.md", "MEMORY.md", "automations.md", ".notices/"} <= ignored
+    assert {"PERFIL.md", "PLAN-FINANCIERO.md"} <= ignored  # older names
 
 
 def test_env_example_has_no_real_token():
@@ -83,14 +84,16 @@ def test_build_pins_version_and_ships_the_skill(tmp_path):
         ".codex/config.toml",
         ".env.example",
         ".gitignore",
-        "automatizaciones.md",
-        "avisos.py",
+        "automations.md",
+        "notices.py",
         ".agents/skills/fintrack-advisor/SKILL.md",
-        ".agents/skills/fintrack-advisor/templates/PERFIL.template.md",
+        ".agents/skills/fintrack-advisor/templates/PROFILE.template.md",
+        ".agents/skills/fintrack-advisor/templates/MEMORY.template.md",
         ".claude/skills/fintrack-advisor/SKILL.md",
     ]:
         assert root + f in names, f
-    assert not any(n.endswith(("/PERFIL.md", "/PLAN-FINANCIERO.md", "/.env")) for n in names)
+    personal = ("/PROFILE.md", "/FINANCIAL-PLAN.md", "/MEMORY.md", "/PERFIL.md", "/PLAN-FINANCIERO.md", "/.env")
+    assert not any(n.endswith(personal) for n in names)
     assert not any(PLACEHOLDER in t for t in texts.values())
     assert "fintrack@v9.8.7#subdirectory=mcp" in texts[root + ".gemini/settings.json"]
     assert "build.sh" not in {Path(n).name for n in names}

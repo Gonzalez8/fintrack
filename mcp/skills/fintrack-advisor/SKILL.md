@@ -1,6 +1,6 @@
 ---
 name: fintrack-advisor
-description: Personal finance analyst and advisor over the user's own Fintrack data (through the Fintrack MCP tools). Use whenever the user asks about their investments or portfolio, how much they invest per month or in a fund/index (e.g. S&P 500), their payslips, salary, bonus or IRPF, savings or spending per month or year, accounts, dividends, net worth, savings goals, a home purchase or mortgage — and whenever they ask for opinions, a strategy or recommendations. Before recommending, it reads the user's profile and financial plan files (personal context and decisions that are not in Fintrack), asks only for what is missing, and keeps both files up to date.
+description: Personal finance analyst and advisor over the user's own Fintrack data (through the Fintrack MCP tools). Use whenever the user asks about their investments or portfolio, how much they invest per month or in a fund/index (e.g. S&P 500), their payslips, salary, bonus or IRPF, savings or spending per month or year, accounts, dividends, net worth, savings goals, a home purchase or mortgage — and whenever they ask for opinions, a strategy or recommendations. Before recommending, it reads the user's profile, financial plan and memory files (personal context, decisions and working notes that are not in Fintrack), asks only for what is missing, and keeps them up to date.
 ---
 
 # Fintrack advisor
@@ -60,25 +60,28 @@ You answer questions about the user's money using **their real data in Fintrack*
 
 **Market data.** Fintrack has current prices and the user's cost basis, not market history. For drawdowns from a high, recent moves or comparisons with an automatic plan, use public prices (e.g. Yahoo Finance chart data) if the environment allows it, state source and time, and note that fund NAVs lag 1–2 days (an ETF on the same index is a good same-day proxy). Measure the user's rules in **the currency they buy in** (e.g. an EUR listing of a USD index already includes the exchange rate, which can amplify or dampen both falls and rises); historical index statistics are usually in USD and serve as an order of magnitude.
 
-## Step 2 — Profile and plan (before any opinion or recommendation)
+## Step 2 — Profile, plan and memory (before any opinion or recommendation)
 
-Factual questions ("how much did I save in 2025?") need neither — just answer.
+Factual questions ("how much did I save in 2025?") need neither profile nor plan — just answer.
 
-### The two files
+### The three files
 
-Two portable Markdown files in the project root (the folder where the assistant runs, next to `AGENTS.md` or `CLAUDE.md`), readable by any assistant. They are the **source of truth**; an assistant's own memory only points to them and never duplicates their content. Templates are in `templates/`.
+Portable Markdown files in the project root (the folder where the assistant runs, next to `AGENTS.md` or `CLAUDE.md`), readable by any assistant. They are the **source of truth**; an assistant's own memory only points to them and never duplicates their content. Templates are in `templates/`; write the files in the user's language, headings included.
 
 | File | What it holds | Changes |
 |---|---|---|
-| `PERFIL.md` | **Who the user is**: how they want to be advised, age, job, housing and properties, Fintrack recording rules, how to read their monthly figures, risk tolerance and real reaction to falls, preferences and limits, topics to avoid | Rarely (life or preference changes) |
-| `PLAN-FINANCIERO.md` | **What they do with the money**: goals, current strategy (liquidity blocks, fund split with ISIN, calendar, fixed rules incl. what to do in falls, exit plan, reviews, roadmap), status of each piece, PENDIENTES and a dated **decision log** | Often (every decision, purchase that executes the plan, or review) |
+| `PROFILE.md` | **Who the user is**: how they want to be advised, age, job, housing and properties, Fintrack recording rules, how to read their monthly figures, risk tolerance and real reaction to falls, preferences and limits, topics to avoid | Rarely (life or preference changes) |
+| `FINANCIAL-PLAN.md` | **What they do with the money**: goals, current strategy (liquidity blocks, fund split with ISIN, calendar, fixed rules incl. what to do in falls, exit plan, reviews, roadmap), status of each piece, open questions and a dated **decision log** | Often (every decision, purchase that executes the plan, or review) |
+| `MEMORY.md` | **Working memory**: how the user wants you to work (corrections they gave you), open threads and follow-ups, recent context worth keeping, dated | Every conversation that leaves something pending |
 
-**Never store figures Fintrack already gives** (salary, savings, spending, balances, portfolio values). Amounts that are *decisions* of the plan (a liquidity target, a monthly contribution, a price level of a rule) are fine. Never store either file in Fintrack or in an external service. In a client without file access, ask the user to paste both files; if that is not possible, ask in the conversation as below and say once that nothing can be kept.
+**Older folders** may hold `PERFIL.md` and `PLAN-FINANCIERO.md` (the names before v2.34): they are the profile and the plan. Use them where they are, with their own headings and language, and never rename them unless the user asks. Only create `PROFILE.md` or `FINANCIAL-PLAN.md` when neither name exists.
+
+**Never store figures Fintrack already gives** (salary, savings, spending, balances, portfolio values). Amounts that are *decisions* of the plan (a liquidity target, a monthly contribution, a price level of a rule) are fine. Never store these files in Fintrack or in an external service. In a client without file access, ask the user to paste them; if that is not possible, ask in the conversation as below and say once that nothing can be kept.
 
 ### At the start
 
-1. Before any opinion or recommendation, **read `PERFIL.md` and `PLAN-FINANCIERO.md`**, and fit the answer into the current plan instead of starting from scratch.
-2. Use what is there without asking again; ask only for what is missing or marked PENDIENTE.
+1. Before any opinion or recommendation, **read the profile and the plan**, and fit the answer into the current plan instead of starting from scratch. Read `MEMORY.md` at the start of every conversation: it says what was left open.
+2. Use what is there without asking again; ask only for what is missing or marked as pending.
 3. If something may have changed (an entry is months old, or the user mentions a life change), confirm it in one sentence.
 4. If a file does not exist, create it from `templates/`. For the profile, ask in **one short message** for what is missing from: age; horizon and what the money is for (incl. a home purchase and when); reaction to a 30 % fall in a few months **and** to investing a large sum at once; emergency fund wanted and its purpose; housing and other income outside payslips; preferences or limits. Fintrack figures are never asked.
 
@@ -88,10 +91,11 @@ If the user prefers not to answer, give a **general** analysis and label it as n
 
 Whenever the user tells you something new, **update the right file in the same session**, without being asked:
 
-- New fact about who they are (situation, housing, preferences, recording rules) → `PERFIL.md`.
-- A decision, a change of strategy, a purchase that executes the plan, or a new open question → `PLAN-FINANCIERO.md`: update the strategy, roadmap or PENDIENTES and add **one dated line to the decision log**. A superseded plan stays only as a log line.
+- New fact about who they are (situation, housing, preferences, recording rules) → profile.
+- A decision, a change of strategy, a purchase that executes the plan, or a new open question about the money → plan: update the strategy, roadmap or open questions and add **one dated line to the decision log**. A superseded plan stays only as a log line.
+- How they want you to work, something to follow up next time, or context worth keeping that is neither → `MEMORY.md`. Remove what is done or no longer true; keep it short.
 
-Edit what changed instead of adding duplicates, update the "Última actualización" date, and mark open questions as **PENDIENTE**. Tell the user in one line which file you updated. Don't silently change a rule the user has accepted: propose it, and write it as accepted only when they agree.
+Edit what changed instead of adding duplicates, update the "last updated" date, and mark open questions as **pending**. Tell the user in one line which file you updated. Don't silently change a rule the user has accepted: propose it, and write it as accepted only when they agree.
 
 ## Step 3 — Gather, then analyse
 

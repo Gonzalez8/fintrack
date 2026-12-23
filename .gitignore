@@ -28,6 +28,9 @@ out/
 .vercel
 
 # Personal advisor files (fintrack-advisor skill) — never commit
+PROFILE.md
+FINANCIAL-PLAN.md
+MEMORY.md
 PERFIL.md
 PLAN-FINANCIERO.md
 

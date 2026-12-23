@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Scheduled notices for the agent folder.
 
-Cron runs it every few minutes. It reads automatizaciones.md, starts the user's agent without a screen for each task
-whose time has come (with the READ-ONLY Fintrack token) and delivers the answer, unless the agent says there is
-nothing to tell. AVISOS_ENTREGA picks where: "bandeja" (default) leaves it in .avisos/bandeja.md for the agent to tell
-in the next conversation (AVISOS_PING=telegram adds a short Telegram ping without figures); "telegram" sends the whole
-text (Telegram used as the chat with the agent) and keeps it in .avisos/historial.md. Standard library only.
+Cron runs it every few minutes. It reads automations.md, starts the user's agent without a screen for each task whose
+time has come (with the READ-ONLY Fintrack token) and delivers the answer, unless the agent says there is nothing to
+tell. NOTICES_DELIVERY picks where: "inbox" (default) leaves it in .notices/inbox.md for the agent to tell in the next
+conversation (NOTICES_PING=telegram adds a short Telegram ping without figures); "telegram" sends the whole text
+(Telegram used as the chat with the agent) and keeps it in .notices/history.md. Standard library only.
 
-    python3 avisos.py                          run the tasks that are due (what cron calls)
-    python3 avisos.py --listar                 check automatizaciones.md and show when each task runs
-    python3 avisos.py --ahora "Nombre"         run one task now and deliver it
-    python3 avisos.py --ahora "Nombre" --en-seco   run it now and print the answer instead of sending it
-    python3 avisos.py --telegram-chat          show the chat id of whoever last wrote to the bot
+    python3 notices.py                          run the tasks that are due (what cron calls)
+    python3 notices.py --list                   check automations.md and show when each task runs
+    python3 notices.py --now "Name"             run one task now and deliver it
+    python3 notices.py --now "Name" --dry-run   run it now and print the answer instead of delivering it
+    python3 notices.py --telegram-chat          show the chat id of whoever last wrote to the bot
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TASKS_FILE = HERE / "automatizaciones.md"
-STATE_DIR = HERE / ".avisos"
+TASKS_FILE = HERE / "automations.md"
+STATE_DIR = HERE / ".notices"
 # A task missed while the server was off still runs if it is no later than this; never twice, never piled up
 CATCH_UP = timedelta(hours=2)
 AGENT_TIMEOUT = 600
@@ -42,15 +42,19 @@ DEFAULT_MAX_PER_DAY = 5
 HISTORY_KEEP = 30
 AGENTS = ("claude", "gemini", "codex")
 
+# Days are understood in English and Spanish
 DAY_WORDS = {
+    "mon": 0, "monday": 0, "tue": 1, "tues": 1, "tuesday": 1, "wed": 2, "wednesday": 2,
+    "thu": 3, "thur": 3, "thurs": 3, "thursday": 3, "fri": 4, "friday": 4,
+    "sat": 5, "saturday": 5, "sun": 6, "sunday": 6,
     "lun": 0, "lunes": 0, "mar": 1, "martes": 1, "mie": 2, "miercoles": 2, "jue": 3, "jueves": 3,
     "vie": 4, "viernes": 4, "sab": 5, "sabado": 5, "dom": 6, "domingo": 6,
 }  # fmt: skip
-WEEKDAY_NAMES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+WEEKDAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def plain(text: str) -> str:
-    """Lowercase without accents, so 'Cuándo' and 'cuando' or 'miércoles' and 'miercoles' match."""
+    """Lowercase without accents, so 'Miércoles' and 'miercoles' match."""
     text = unicodedata.normalize("NFKD", text.lower())
     return "".join(c for c in text if not unicodedata.combining(c))
 
@@ -73,28 +77,28 @@ class Task:
         return [datetime.combine(day, t) for t in self.times]
 
     def describe_when(self) -> str:
-        days = "todos los días"
+        days = "every day"
         if self.weekdays:
             days = ", ".join(WEEKDAY_NAMES[d] for d in sorted(self.weekdays))
         if self.month_days:
-            monthly = "día " + ", ".join(str(d) for d in sorted(self.month_days))
+            monthly = "day " + ", ".join(str(d) for d in sorted(self.month_days))
             days = f"{monthly} ({days})" if self.weekdays else monthly
-        return f"{days} a las " + ", ".join(t.strftime("%H:%M") for t in self.times)
+        return f"{days} at " + ", ".join(t.strftime("%H:%M") for t in self.times)
 
 
 def parse_when(text: str) -> tuple[frozenset[int], frozenset[int], tuple[time, ...]]:
     p = plain(text)
     times = tuple(sorted({time(int(h), int(m)) for h, m in re.findall(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", p)}))
     if not times:
-        raise ValueError("falta la hora (HH:MM)")
-    # "día 1", but not the "días 21" of "todos los días 21:15"
-    month_days = {int(d) for d in re.findall(r"\bdias? (\d{1,2})\b(?!:)", p)}
+        raise ValueError("no time (HH:MM)")
+    # "day 1" / "día 1", but not the "day 21" of "every day 21:15"
+    month_days = {int(d) for d in re.findall(r"\b(?:days?|dias?) (\d{1,2})\b(?!:)", p)}
     if any(not 1 <= d <= 31 for d in month_days):
-        raise ValueError("el día del mes va de 1 a 31")
+        raise ValueError("the day of the month goes from 1 to 31")
     weekdays: set[int] = set()
-    if "laborable" in p:
+    if "weekday" in p or "laborable" in p:
         weekdays |= {0, 1, 2, 3, 4}
-    if "fin de semana" in p or "fines de semana" in p:
+    if "weekend" in p or "fin de semana" in p or "fines de semana" in p:
         weekdays |= {5, 6}
     for word in re.findall(r"[a-z]+", p):
         if word in DAY_WORDS:
@@ -103,7 +107,7 @@ def parse_when(text: str) -> tuple[frozenset[int], frozenset[int], tuple[time, .
 
 
 def parse_tasks(text: str) -> tuple[list[Task], list[str]]:
-    """Each '## Name' section is a task with '- Cuándo:', '- Qué hacer:', '- Cuándo callar:' and '- Estado:' lines."""
+    """Each '## Name' section is a task with '- When:', '- Do:', '- Quiet when:' and '- Status:' lines."""
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     tasks: list[Task] = []
     errors: list[str] = []
@@ -114,28 +118,22 @@ def parse_tasks(text: str) -> tuple[list[Task], list[str]]:
         fields = {plain(k).strip(): v.strip() for k, v in re.findall(r"^\s*[-*]\s*([^:\n]+):\s*(.*)$", body, re.M)}
         problems = []
         if plain(name) in seen:
-            problems.append("nombre repetido")
+            problems.append("repeated name")
         seen.add(plain(name))
-        when = fields.get("cuando", "")
-        what = fields.get("que hacer", "")
-        state = plain(fields.get("estado", ""))
+        what = fields.get("do", "")
+        status = plain(fields.get("status", "")).strip()
         if not what:
-            problems.append("falta «Qué hacer»")
-        if state.startswith("activ"):
-            active = True
-        elif "pausa" in state:
-            active = False
-        else:
-            problems.append("«Estado» tiene que ser «activa» o «pausa»")
-            active = False
+            problems.append("no 'Do'")
+        if status not in ("active", "paused"):
+            problems.append("'Status' must be 'active' or 'paused'")
         try:
-            weekdays, month_days, times = parse_when(when)
+            weekdays, month_days, times = parse_when(fields.get("when", ""))
         except ValueError as e:
-            problems.append(f"«Cuándo»: {e}")
+            problems.append(f"'When': {e}")
         if problems:
-            errors.append(f"{name or '(sin nombre)'}: " + "; ".join(problems))
+            errors.append(f"{name or '(no name)'}: " + "; ".join(problems))
             continue
-        tasks.append(Task(name, weekdays, month_days, times, what, fields.get("cuando callar", ""), active))
+        tasks.append(Task(name, weekdays, month_days, times, what, fields.get("quiet when", ""), status == "active"))
     return tasks, errors
 
 
@@ -157,23 +155,24 @@ def due_slots(task: Task, now: datetime, done: dict) -> list[datetime]:
 
 
 def build_prompt(task: Task) -> str:
-    quiet = task.quiet or "si no hay nada que el usuario necesite saber hoy"
+    quiet = task.quiet or "when there is nothing the user needs to know today"
     return (
-        f"Tarea programada «{task.name}». Te estás ejecutando sin nadie delante.\n\n"
-        f"Qué hacer: {task.what}\n"
-        f"Cuándo callar: {quiet}\n\n"
-        "Reglas de esta ejecución: solo lectura. No registres, cambies ni borres nada en Fintrack y no edites "
-        "ficheros. Si encuentras algo que habría que registrar, dilo en el mensaje para que el usuario lo haga "
-        "después contigo. Usa PERFIL.md y PLAN-FINANCIERO.md si te sirven.\n\n"
-        "Si según «Cuándo callar» no hay nada que contar, responde exactamente NADA y nada más. Si no, responde "
-        "solo el mensaje para el usuario, breve y en su idioma, sin explicar cómo lo has obtenido. Es para "
-        "Telegram: texto plano, sin Markdown (nada de asteriscos ni almohadillas); guiones para las listas y los "
-        "enlaces como URL sueltas."
+        f'Scheduled task "{task.name}". You are running unattended: nobody is there to answer.\n\n'
+        f"Do: {task.what}\n"
+        f"Quiet when: {quiet}\n\n"
+        "Rules for this run: read only. Do not record, change or delete anything in Fintrack and do not edit files. "
+        "If you find something that should be recorded, say so in the message so the user does it with you later. "
+        "Use PROFILE.md, FINANCIAL-PLAN.md and MEMORY.md (PERFIL.md and PLAN-FINANCIERO.md in older folders) if "
+        "they help.\n\n"
+        "If, by 'Quiet when', there is nothing to tell, answer exactly NOTHING and nothing else. Otherwise answer only "
+        "the message for the user, short and in their language (the one of the task and of PROFILE.md), without "
+        "explaining how you got it. It may be read in Telegram: plain text, no Markdown (no asterisks or hashes); "
+        "dashes for lists and links as bare URLs."
     )
 
 
 def is_silent(answer: str) -> bool:
-    return re.sub(r"[^a-z]", "", plain(answer)) in ("", "nada")
+    return re.sub(r"[^a-z]", "", plain(answer)) in ("", "nothing")
 
 
 def agent_command(agent: str, prompt: str, last_message: Path, mcp_config: Path | None = None) -> list[str]:
@@ -187,26 +186,26 @@ def agent_command(agent: str, prompt: str, last_message: Path, mcp_config: Path 
         return ["gemini", "-p", prompt, "--approval-mode", "yolo", "--allowed-mcp-server-names", "fintrack"]
     if agent == "codex":
         return ["codex", "exec", "--sandbox", "read-only", "--output-last-message", str(last_message), prompt]
-    raise ValueError(f"AVISOS_AGENTE tiene que ser uno de {', '.join(AGENTS)}, no «{agent}»")
+    raise ValueError(f"NOTICES_AGENT must be one of {', '.join(AGENTS)}, not '{agent}'")
 
 
 def run_agent(agent: str, prompt: str, env: dict) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         last_message = Path(tmp) / "last.txt"
-        # AVISOS_MCP_CONFIG: for Claude Code users who registered the MCP with `claude mcp add` instead of .mcp.json
-        mcp_config = Path(env["AVISOS_MCP_CONFIG"]) if env.get("AVISOS_MCP_CONFIG") else None
+        # NOTICES_MCP_CONFIG: for Claude Code users who registered the MCP with `claude mcp add` instead of .mcp.json
+        mcp_config = Path(env["NOTICES_MCP_CONFIG"]) if env.get("NOTICES_MCP_CONFIG") else None
         cmd = agent_command(agent, prompt, last_message, mcp_config)
         try:
             result = subprocess.run(
                 cmd, cwd=HERE, env=env, capture_output=True, text=True, timeout=AGENT_TIMEOUT, stdin=subprocess.DEVNULL
             )
         except FileNotFoundError:
-            raise RuntimeError(f"no encuentro «{cmd[0]}»: ¿está instalado y en el PATH?") from None
+            raise RuntimeError(f"'{cmd[0]}' not found: is it installed and in the PATH?") from None
         except subprocess.TimeoutExpired:
-            raise RuntimeError(f"el agente no terminó en {AGENT_TIMEOUT // 60} minutos") from None
+            raise RuntimeError(f"the agent did not finish in {AGENT_TIMEOUT // 60} minutes") from None
         if result.returncode != 0:
             tail = (result.stderr or result.stdout).strip()[-500:]
-            raise RuntimeError(f"el agente terminó con error {result.returncode}: {tail}")
+            raise RuntimeError(f"the agent failed with exit code {result.returncode}: {tail}")
         if last_message.exists():
             return last_message.read_text().strip()
         return result.stdout.strip()
@@ -250,7 +249,7 @@ def telegram_target(env: dict) -> tuple[str, str]:
         if len(allowed) == 1:  # a private chat's id is the user's id
             chat = str(allowed[0])
     if not token or not chat:
-        raise RuntimeError("faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en .env")
+        raise RuntimeError("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing in .env")
     return token, chat
 
 
@@ -271,9 +270,9 @@ def append_entry(path: Path, title: str, text: str, now: datetime, keep: int | N
 
 
 def delivery_mode(env: dict) -> str:
-    mode = plain(env.get("AVISOS_ENTREGA", "bandeja")).strip() or "bandeja"
-    if mode not in ("bandeja", "telegram"):
-        raise RuntimeError(f"AVISOS_ENTREGA tiene que ser «bandeja» o «telegram», no «{mode}»")
+    mode = plain(env.get("NOTICES_DELIVERY", "inbox")).strip() or "inbox"
+    if mode not in ("inbox", "telegram"):
+        raise RuntimeError(f"NOTICES_DELIVERY must be 'inbox' or 'telegram', not '{mode}'")
     return mode
 
 
@@ -282,16 +281,17 @@ def deliver(task: Task, text: str, env: dict, now: datetime) -> str:
     Telegram ping without figures) or the whole text by Telegram. Returns the outcome for the log."""
     if delivery_mode(env) == "telegram":
         send(env, text)
-        append_entry(STATE_DIR / "historial.md", task.name, text, now, keep=HISTORY_KEEP)
-        return "envió"
-    append_entry(STATE_DIR / "bandeja.md", task.name, text, now)
-    if plain(env.get("AVISOS_PING", "")).strip() == "telegram":
+        append_entry(STATE_DIR / "history.md", task.name, text, now, keep=HISTORY_KEEP)
+        return "sent"
+    append_entry(STATE_DIR / "inbox.md", task.name, text, now)
+    if plain(env.get("NOTICES_PING", "")).strip() == "telegram":
         try:
-            send(env, f"«{task.name}» listo. Pregúntame en el chat.")
+            # Only the task's name, in the user's own words: no figures, no language of ours
+            send(env, f"🔔 {task.name}")
         except Exception as e:  # noqa: BLE001 — the notice is already safe in the inbox
-            return f"a la bandeja (sin ping: {e})"
-        return "a la bandeja + ping"
-    return "a la bandeja"
+            return f"inbox (no ping: {e})"
+        return "inbox + ping"
+    return "inbox"
 
 
 def load_env(path: Path) -> dict:
@@ -317,7 +317,7 @@ def agent_env(env: dict) -> dict:
     """Scheduled runs never see the write token: Fintrack itself refuses any write with the read-only one."""
     read_token = env.get("FINTRACK_TOKEN_READ")
     if not read_token:
-        raise RuntimeError("falta FINTRACK_TOKEN_READ en .env (un token de solo lectura para los avisos)")
+        raise RuntimeError("FINTRACK_TOKEN_READ missing in .env (a read-only token for the notices)")
     return {**env, "FINTRACK_TOKEN": read_token}
 
 
@@ -338,27 +338,27 @@ class State:
 
 
 def log(line: str, now: datetime) -> None:
-    with (STATE_DIR / "registro.log").open("a") as f:
+    with (STATE_DIR / "notices.log").open("a") as f:
         f.write(f"{now:%Y-%m-%d %H:%M} · {line}\n")
 
 
 def run_task(task: Task, env: dict, state: State, now: datetime, dry_run: bool = False) -> str:
-    """Runs one task and returns what happened: 'calló', 'envió', 'límite' or 'error: …'."""
-    agent = env.get("AVISOS_AGENTE", "claude")
+    """Runs one task and returns what happened: 'quiet', 'sent', 'inbox…', 'daily limit' or 'error: …'."""
+    agent = env.get("NOTICES_AGENT", "claude")
     try:
         answer = run_agent(agent, build_prompt(task), agent_env(env))
         if is_silent(answer):
-            outcome = "calló"
+            outcome = "quiet"
             if dry_run:
-                print("(el agente no tenía nada que contar)")
+                print("(the agent had nothing to tell)")
         elif dry_run:
             print(answer)
-            outcome = "en seco"
+            outcome = "dry run"
         else:
             today = now.date().isoformat()
-            limit = int(env.get("AVISOS_MAX_DIA", DEFAULT_MAX_PER_DAY))
+            limit = int(env.get("NOTICES_MAX_PER_DAY", DEFAULT_MAX_PER_DAY))
             if state.sent.get(today, 0) >= limit:
-                outcome = "límite"
+                outcome = "daily limit"
             else:
                 outcome = deliver(task, answer, env, now)
                 state.sent[today] = state.sent.get(today, 0) + 1
@@ -370,12 +370,12 @@ def run_task(task: Task, env: dict, state: State, now: datetime, dry_run: bool =
         elif plain(task.name) not in state.failing:
             # One message per task until it works again, not one per run
             state.failing[plain(task.name)] = now.isoformat(timespec="minutes")
-            note = f"No se pudo ejecutar ({e}). Detalles en .avisos/registro.log."
+            note = f"Could not run ({e}). Details in .notices/notices.log."
             try:
                 if delivery_mode(env) == "telegram":
-                    send(env, f"Aviso «{task.name}»: {note}")
+                    send(env, f"⚠️ {task.name}: {note}")
                 else:
-                    append_entry(STATE_DIR / "bandeja.md", f"{task.name} (error)", note, now)
+                    append_entry(STATE_DIR / "inbox.md", f"{task.name} (error)", note, now)
             except Exception:  # noqa: BLE001
                 pass
     log(f"{task.name} · {outcome}", now)
@@ -383,11 +383,11 @@ def run_task(task: Task, env: dict, state: State, now: datetime, dry_run: bool =
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Avisos programados de la carpeta del agente")
-    parser.add_argument("--listar", action="store_true", help="comprobar automatizaciones.md y ver cuándo toca")
-    parser.add_argument("--ahora", metavar="NOMBRE", help="ejecutar una tarea ya")
-    parser.add_argument("--en-seco", action="store_true", help="con --ahora: mostrar la respuesta en vez de enviarla")
-    parser.add_argument("--telegram-chat", action="store_true", help="ver el chat id de quien escribió al bot")
+    parser = argparse.ArgumentParser(description="Scheduled notices of the agent folder")
+    parser.add_argument("--list", action="store_true", help="check automations.md and show when each task runs")
+    parser.add_argument("--now", metavar="NAME", help="run one task now")
+    parser.add_argument("--dry-run", action="store_true", help="with --now: print the answer instead of delivering it")
+    parser.add_argument("--telegram-chat", action="store_true", help="show the chat id of whoever wrote to the bot")
     args = parser.parse_args(argv)
 
     env = load_env(HERE / ".env")
@@ -396,27 +396,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.telegram_chat:
         token = env.get("TELEGRAM_BOT_TOKEN")
         if not token:
-            print("Falta TELEGRAM_BOT_TOKEN en .env", file=sys.stderr)
+            print("TELEGRAM_BOT_TOKEN missing in .env", file=sys.stderr)
             return 1
         updates = telegram(token, "getUpdates", {})["result"]
         chats = {u["message"]["chat"]["id"]: u["message"]["chat"] for u in updates if "message" in u}
         if not chats:
-            print("Nadie ha escrito al bot todavía: mándale un mensaje desde Telegram y repite.")
+            print("Nobody has written to the bot yet: send it a message from Telegram and try again.")
         for chat_id, chat in chats.items():
             print(f"TELEGRAM_CHAT_ID={chat_id}  ({chat.get('first_name') or chat.get('title') or ''})")
         return 0
 
     tasks, errors = parse_tasks(TASKS_FILE.read_text() if TASKS_FILE.exists() else "")
 
-    if args.listar:
+    if args.list:
         for t in tasks:
             nxt = next_slot(t, now) if t.active else None
-            status = f"próxima: {nxt:%a %d/%m %H:%M}" if nxt else ("en pausa" if not t.active else "sin fecha")
+            status = f"next: {nxt:%a %d/%m %H:%M}" if nxt else ("paused" if not t.active else "never")
             print(f"- {t.name}: {t.describe_when()} · {status}")
         for e in errors:
             print(f"ERROR {e}", file=sys.stderr)
         if not tasks and not errors:
-            print("No hay tareas en automatizaciones.md")
+            print("No tasks in automations.md")
         return 1 if errors else 0
 
     STATE_DIR.mkdir(exist_ok=True)
@@ -425,19 +425,19 @@ def main(argv: list[str] | None = None) -> int:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return 0  # the previous run is still working
-    state = State(STATE_DIR / "estado.json")
+    state = State(STATE_DIR / "state.json")
 
-    if args.ahora:
-        task = next((t for t in tasks if plain(t.name) == plain(args.ahora)), None)
+    if args.now:
+        task = next((t for t in tasks if plain(t.name) == plain(args.now)), None)
         if not task:
-            print(f"No hay ninguna tarea «{args.ahora}» en automatizaciones.md", file=sys.stderr)
+            print(f"No task '{args.now}' in automations.md", file=sys.stderr)
             return 1
-        outcome = run_task(task, env, state, now, dry_run=args.en_seco)
+        outcome = run_task(task, env, state, now, dry_run=args.dry_run)
         state.save(now.date())
         return 1 if outcome.startswith("error") else 0
 
     for e in errors:
-        log(f"automatizaciones.md · {e}", now)
+        log(f"automations.md · {e}", now)
     for task in tasks:
         if not task.active:
             continue

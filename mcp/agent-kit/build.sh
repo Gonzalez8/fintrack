@@ -25,8 +25,8 @@ for f in AGENTS.md CLAUDE.md README.md .mcp.json .env.example .gitignore .gemini
   cp -R "$here/$f" "$kit/"
 done
 # In the repo the template has another name, because the kit's own .gitignore ignores the user's copy
-cp "$here/automatizaciones.template.md" "$kit/automatizaciones.md"
-cp "$here/avisos.py" "$kit/avisos.py" && chmod +x "$kit/avisos.py"
+cp "$here/automations.template.md" "$kit/automations.md"
+cp "$here/notices.py" "$kit/notices.py" && chmod +x "$kit/notices.py"
 for f in .mcp.json .gemini/settings.json .codex/config.toml; do
   sed "s/__FINTRACK_VERSION__/$version/g" "$kit/$f" > "$kit/$f.tmp" && mv "$kit/$f.tmp" "$kit/$f"
 done
@@ -38,8 +38,10 @@ fi
 for dir in .agents/skills .claude/skills; do
   mkdir -p "$kit/$dir"
   cp -R "$skill" "$kit/$dir/"
-  # A personal profile or plan next to the skill must never ship
-  rm -f "$kit/$dir/fintrack-advisor/PERFIL.md" "$kit/$dir/fintrack-advisor/PLAN-FINANCIERO.md"
+  # A personal profile, plan or memory next to the skill must never ship
+  for personal in PROFILE.md FINANCIAL-PLAN.md MEMORY.md PERFIL.md PLAN-FINANCIERO.md; do
+    rm -f "$kit/$dir/fintrack-advisor/$personal"
+  done
 done
 
 rm -f "$out"

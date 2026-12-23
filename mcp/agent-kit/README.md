@@ -14,14 +14,15 @@ fintrack-agent/
   .mcp.json                         Fintrack MCP for Claude Code
   .agents/skills/fintrack-advisor/  the skill (Gemini CLI, Codex)
   .claude/skills/fintrack-advisor/  the same skill (Claude Code)
-  automatizaciones.md               scheduled notices, managed by the agent when you ask
-  avisos.py                         runs the notices that are due (cron) and delivers them
+  automations.md                    scheduled notices, managed by the agent when you ask
+  notices.py                        runs the notices that are due (cron) and delivers them
   .env.example                      Fintrack URL and tokens, where notices go
   .gitignore                        keeps .env and your personal files out of git
 ```
 
-Your profile and plan (`PERFIL.md`, `PLAN-FINANCIERO.md`) are created here the first time you ask for advice. They
-are plain Markdown: any agent reads them, and switching agents keeps them.
+Your profile, plan and the agent's memory (`PROFILE.md`, `FINANCIAL-PLAN.md`, `MEMORY.md`) are created here the
+first time they are needed. They are plain Markdown in your language: any agent reads them, switching agents keeps
+them, and `MEMORY.md` is how a new session knows what the last one left open.
 
 ## Setup
 
@@ -52,10 +53,10 @@ folder**, with `.env` loaded. On a server, as a service: `WorkingDirectory=/path
 
 ### Already have a folder?
 
-If you already run your agent in a folder with `PERFIL.md`, `PLAN-FINANCIERO.md` and the skill, you don't need to
-start over: copy the kit's files into it except `CLAUDE.md`, and add the line `@AGENTS.md` to your own `CLAUDE.md`
-(keep the rest of it). Your profile and plan are used as they are. If you registered the MCP with `claude mcp add`,
-keep it for conversation; the notices use the folder's `.mcp.json`, which takes the token from `.env`.
+If you already run your agent in a folder with your profile, plan and the skill, you don't need to start over: copy
+the kit's files into it except `CLAUDE.md`, and add the line `@AGENTS.md` to your own `CLAUDE.md` (keep the rest of
+it). Your profile and plan are used as they are, also under their older names `PERFIL.md` and `PLAN-FINANCIERO.md`.
+If you registered the MCP with `claude mcp add`, keep it for conversation; the notices use the folder's `.mcp.json`, which takes the token from `.env`.
 
 ### Day to day
 
@@ -65,7 +66,8 @@ Talk to it as you would to an advisor who can see your Fintrack:
 - "Me ha pagado dividendo Y: 12,40 € netos" → it shows what it will record and saves it after your yes (only with a
   read-and-write token).
 - "Avísame los lunes a las 8 si algo se mueve más de un 3 %", "¿qué avisos tengo?", "pausa el resumen de la mañana"
-  → it edits `automatizaciones.md` (layer 2 below).
+  → it edits `automations.md` (layer 2 below).
+- "Recuérdame en marzo revisar la nómina corregida", "no me pongas tickers" → it keeps it in `MEMORY.md`.
 - "¿Qué hay nuevo?" → it tells you the notices waiting in the inbox.
 
 ## Three layers, all but the first optional
@@ -81,18 +83,18 @@ Skip what you don't want: without the cron line there are no notices; without la
 ## Scheduled notices (optional)
 
 Ask the agent things like "avísame los lunes y martes a las 8 de cómo va la cartera, solo si algo se mueve más de un
-3 %". It writes the task in `automatizaciones.md` (one section per task: when, what to do, when to stay quiet,
-active or paused). Cron runs `avisos.py` every few minutes; when a task is due it starts your agent without a screen
+3 %". It writes the task in `automations.md` (one section per task: when, what to do, when to stay quiet, active or
+paused). Cron runs `notices.py` every few minutes; when a task is due it starts your agent without a screen
 (`claude -p`, `gemini -p` or `codex exec`) and delivers the answer — or nothing, when the agent says there is nothing
 to tell. To change a notice, tell the agent ("solo los lunes", "pausa el resumen"); you never edit the script.
 
-**Where notices go** (`AVISOS_ENTREGA` in `.env`):
+**Where notices go** (`NOTICES_DELIVERY` in `.env`):
 
 | Mode | What happens | External service |
 |---|---|---|
-| `bandeja` (default) | Saved in `.avisos/bandeja.md`; the agent tells you at the start of your next conversation, wherever you talk to it | None |
-| `bandeja` + `AVISOS_PING=telegram` | Same, plus a short Telegram message without figures ("«Resumen» listo") | Telegram (no figures) |
-| `telegram` | The whole notice by Telegram, kept in `.avisos/historial.md` so the agent knows what you reply to | Telegram |
+| `inbox` (default) | Saved in `.notices/inbox.md`; the agent tells you at the start of your next conversation, wherever you talk to it | None |
+| `inbox` + `NOTICES_PING=telegram` | Same, plus a Telegram ping with only the task's name ("🔔 Resumen de la mañana") | Telegram (no figures) |
+| `telegram` | The whole notice by Telegram, kept in `.notices/history.md` so the agent knows what you reply to | Telegram |
 
 Setup:
 
@@ -101,20 +103,20 @@ Setup:
    recording reaches you in the notice, and you record it later talking to the agent.
 2. **Telegram (only for the ping or `telegram`).** With layer 3 nothing else is needed: the bot and your chat are read
    from the plugin's configuration. Otherwise create a bot with [@BotFather](https://t.me/BotFather), put its token in
-   `TELEGRAM_BOT_TOKEN`, write to it and run `python3 avisos.py --telegram-chat` to get `TELEGRAM_CHAT_ID`.
-3. **Try it.** `python3 avisos.py --listar` checks `automatizaciones.md`; `python3 avisos.py --ahora "Resumen de la
-   mañana" --en-seco` runs that task now and prints the answer instead of delivering it.
+   `TELEGRAM_BOT_TOKEN`, write to it and run `python3 notices.py --telegram-chat` to get `TELEGRAM_CHAT_ID`.
+3. **Try it.** `python3 notices.py --list` checks `automations.md`; `python3 notices.py --now "Morning summary"
+   --dry-run` runs that task now and prints the answer instead of delivering it.
 4. **Cron** (`crontab -e`, on the machine where the folder lives and your agent is logged in):
    ```
-   */5 * * * * cd /path/to/fintrack-agent && python3 avisos.py
+   */5 * * * * cd /path/to/fintrack-agent && python3 notices.py
    ```
-   On a small server, cap its memory: `systemd-run --user --scope -p MemoryMax=600M python3 avisos.py` (or run
+   On a small server, cap its memory: `systemd-run --user --scope -p MemoryMax=600M python3 notices.py` (or run
    cron as root with `systemd-run --scope …`).
 
 How it behaves: a task missed while the machine was off runs once when it comes back, only within two hours of its
-time; a failing task is reported once, not on every run; at most `AVISOS_MAX_DIA` notices a day (5 by default);
-everything is logged in `.avisos/registro.log`. `AVISOS_AGENTE` picks the agent (`claude` by default). With Claude
-Code the run only loads the folder's `.mcp.json` — or `AVISOS_MCP_CONFIG` if you registered the MCP with
+time; a failing task is reported once, not on every run; at most `NOTICES_MAX_PER_DAY` notices a day (5 by default);
+everything is logged in `.notices/notices.log`. `NOTICES_AGENT` picks the agent (`claude` by default). With Claude
+Code the run only loads the folder's `.mcp.json` — or `NOTICES_MCP_CONFIG` if you registered the MCP with
 `claude mcp add` — and only reading tools; Gemini CLI runs with `--approval-mode yolo` restricted to the `fintrack`
 server, and Codex in its read-only sandbox — both untested so far. Each run uses your agent's plan like any other
 request.
@@ -153,15 +155,16 @@ through Telegram's servers (bot chats are not end-to-end encrypted).
    `systemctl enable --now fintrack-telegram`; `tmux attach -t fintrack-telegram` shows the session.
 4. Write to the bot: it answers with a pairing code. In the session (`tmux attach`) run `/telegram:access pair <code>`
    and then `/telegram:access policy allowlist` so nobody else can reach it.
-5. For notices in the same chat set `AVISOS_ENTREGA=telegram`. Only one program may *read* a bot's messages: the
-   plugin does; `avisos.py` only sends, so they don't clash (don't run `--telegram-chat` while the plugin runs).
+5. For notices in the same chat set `NOTICES_DELIVERY=telegram`. Only one program may *read* a bot's messages: the
+   plugin does; `notices.py` only sends, so they don't clash (don't run `--telegram-chat` while the plugin runs).
 
-To go back, stop the service and set `AVISOS_ENTREGA=bandeja`: files, profile, plan and notices stay the same.
+To go back, stop the service and set `NOTICES_DELIVERY=inbox`: files, profile, plan and notices stay the same.
 
 ## Notes
 
-- **Upgrading Fintrack:** download the new kit and copy over everything except `.env`, `PERFIL.md`,
-  `PLAN-FINANCIERO.md`, `automatizaciones.md` and `.avisos/`.
+- **Upgrading Fintrack:** download the new kit and copy over everything except `.env`, `PROFILE.md`,
+  `FINANCIAL-PLAN.md`, `MEMORY.md`, `automations.md` and `.notices/` (and `PERFIL.md`, `PLAN-FINANCIERO.md` if you
+  have them).
 - **Writes:** with a read-and-write token the agent can add records (operations, dividends…), always after showing
   you what it will save. No token can delete anything.
 - **Privacy:** what the agent reads is sent to its AI provider to answer you. Use a read-only token unless you want

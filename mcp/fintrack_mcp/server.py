@@ -828,7 +828,8 @@ def create_server(client: FintrackClient) -> MCPServer:
         """Analyse the portfolio and each investment, with recommendations for my profile."""
         return (
             "Analyse my investments with Fintrack and give me recommendations. Use my profile and financial plan "
-            "(PERFIL.md and PLAN-FINANCIERO.md, if you can read them: horizon, risk tolerance, goals, emergency fund, "
+            "(PROFILE.md and FINANCIAL-PLAN.md — PERFIL.md and PLAN-FINANCIERO.md in older folders — if you can read "
+            "them: horizon, risk tolerance, goals, emergency fund, "
             "strategy, rules) and ask me only for what is missing. Then review the whole portfolio "
             "(fintrack_get_portfolio, fintrack_get_investment_flows, fintrack_get_monthly_savings) and each position: "
             "weight, concentration, diversification by region/sector/currency, overlapping funds, costs, "

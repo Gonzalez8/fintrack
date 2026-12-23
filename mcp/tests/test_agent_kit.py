@@ -58,7 +58,7 @@ def test_claude_md_imports_agents_md():
 
 def test_personal_files_are_ignored():
     ignored = set((KIT / ".gitignore").read_text().split())
-    assert {".env", "PERFIL.md", "PLAN-FINANCIERO.md"} <= ignored
+    assert {".env", "PERFIL.md", "PLAN-FINANCIERO.md", "automatizaciones.md", ".avisos/"} <= ignored
 
 
 def test_env_example_has_no_real_token():
@@ -83,6 +83,8 @@ def test_build_pins_version_and_ships_the_skill(tmp_path):
         ".codex/config.toml",
         ".env.example",
         ".gitignore",
+        "automatizaciones.md",
+        "avisos.py",
         ".agents/skills/fintrack-advisor/SKILL.md",
         ".agents/skills/fintrack-advisor/templates/PERFIL.template.md",
         ".claude/skills/fintrack-advisor/SKILL.md",

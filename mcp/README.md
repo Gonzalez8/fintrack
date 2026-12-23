@@ -157,7 +157,7 @@ Without the skill everything still works; the `fintrack_portfolio_analysis` prom
 
 ## Agent folder kit
 
-`agent-kit/` is a folder any coding agent can work in as your finance assistant, with your own account or subscription: `AGENTS.md` (shared instructions), `CLAUDE.md` (`@AGENTS.md`), this MCP configured for Claude Code (`.mcp.json`), Gemini CLI (`.gemini/settings.json`, which also makes it read `AGENTS.md` and turns skills on) and Codex (`.codex/config.toml`), `.env.example` and a `.gitignore` for `.env`, `PERFIL.md` and `PLAN-FINANCIERO.md`. `agent-kit/build.sh vX.Y.Z out.zip` pins the MCP to the tag and adds the advisor skill under `.agents/skills/` and `.claude/skills/`; each release attaches the result as `fintrack-agent-kit.zip`. Setup: [agent-kit/README.md](agent-kit/README.md).
+`agent-kit/` is a folder any coding agent can work in as your finance assistant, with your own account or subscription: `AGENTS.md` (shared instructions), `CLAUDE.md` (`@AGENTS.md`), this MCP configured for Claude Code (`.mcp.json`), Gemini CLI (`.gemini/settings.json`, which also makes it read `AGENTS.md` and turns skills on) and Codex (`.codex/config.toml`), `.env.example`, a `.gitignore` for the personal files, and scheduled notices: `automatizaciones.md` (tasks the agent manages in conversation) and `avisos.py` (standard-library Python run by cron: starts the agent headless with a **read-only** token for each due task and sends the answer by Telegram unless it is `NADA`). `agent-kit/build.sh vX.Y.Z out.zip` pins the MCP to the tag and adds the advisor skill under `.agents/skills/` and `.claude/skills/`; each release attaches the result as `fintrack-agent-kit.zip`. Setup: [agent-kit/README.md](agent-kit/README.md).
 
 ## Privacy
 

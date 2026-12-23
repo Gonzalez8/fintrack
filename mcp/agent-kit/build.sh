@@ -24,6 +24,9 @@ mkdir -p "$kit"
 for f in AGENTS.md CLAUDE.md README.md .mcp.json .env.example .gitignore .gemini .codex; do
   cp -R "$here/$f" "$kit/"
 done
+# In the repo the template has another name, because the kit's own .gitignore ignores the user's copy
+cp "$here/automatizaciones.template.md" "$kit/automatizaciones.md"
+cp "$here/avisos.py" "$kit/avisos.py" && chmod +x "$kit/avisos.py"
 for f in .mcp.json .gemini/settings.json .codex/config.toml; do
   sed "s/__FINTRACK_VERSION__/$version/g" "$kit/$f" > "$kit/$f.tmp" && mv "$kit/$f.tmp" "$kit/$f"
 done

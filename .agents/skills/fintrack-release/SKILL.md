@@ -408,6 +408,14 @@ with extended sections:
 - (from chore(deps): commits, if relevant)
 ```
 
+Add **`### Migration notes`** (last) whenever updating needs or allows a step
+beyond pulling the new images: database migrations (back up first), changed
+env variables, and anything in the user's assistant setup — MCP command version,
+advisor skill zip, agent folder kit, renamed or new files in their folder. Write
+it as numbered steps a user **or their AI agent** can follow without asking,
+say first whether anything breaks, mark optional steps, and name which personal
+files (`.env`, profile, plan, memory) must never be overwritten.
+
 Rules for CHANGELOG entries:
 
 - Only include sections that have entries

@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Advisor files have English names:** `PROFILE.md` and `FINANCIAL-PLAN.md`, written in your language. Existing `PERFIL.md` and `PLAN-FINANCIERO.md` keep working where they are and are never renamed; the templates are now in English. Update `fintrack-advisor.zip` to get it. (#159)
 
+### Migration notes
+
+Nothing breaks: no database migration, the API and the MCP tools are unchanged, and existing `PERFIL.md` and `PLAN-FINANCIERO.md` keep working where they are. Steps for an assistant set up before this version (your agent can follow them):
+
+1. **MCP:** change the version in your MCP command to `v2.34.0` (Settings → AI access shows the command).
+2. **Advisor skill:** replace it with `fintrack-advisor.zip` from this release. It keeps using your profile and plan as they are and creates `MEMORY.md` the first time it has something to keep.
+3. **Optional — English file names.** First check that nothing else uses the old names (scripts, backups, your `CLAUDE.md` or `AGENTS.md`). Then rename `PERFIL.md` → `PROFILE.md` and `PLAN-FINANCIERO.md` → `FINANCIAL-PLAN.md` and update the mentions of the old names inside both files and in `CLAUDE.md`, without changing anything else. To your agent: *"Rename PERFIL.md to PROFILE.md and PLAN-FINANCIERO.md to FINANCIAL-PLAN.md, update the mentions of those names inside both files and in CLAUDE.md, change nothing else and show me the diff."*
+4. **Optional — the agent folder kit in a folder you already use.** Unzip `fintrack-agent-kit.zip` somewhere else and copy its files into your folder **except** `CLAUDE.md` (add the line `@AGENTS.md` to yours) and `.gitignore` (if you have one, add the kit's lines to it). Never overwrite `PROFILE.md`, `FINANCIAL-PLAN.md`, `MEMORY.md`, `PERFIL.md`, `PLAN-FINANCIERO.md` or `.env`. Then `cp .env.example .env` and fill in `FINTRACK_URL` and `FINTRACK_TOKEN` (kit README → *Setup*). An MCP registered before with `claude mcp add` can stay; notices use the folder's `.mcp.json` with the tokens from `.env`.
+5. **Optional — scheduled notices.** Create a read-only token for `FINTRACK_TOKEN_READ`, run `python3 notices.py --list`, then add the cron line (kit README → *Scheduled notices*). Without it nothing runs.
+
 ## [2.33.1] - 2026-12-19
 
 ### Fixed
